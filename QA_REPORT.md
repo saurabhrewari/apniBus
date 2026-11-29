@@ -1,48 +1,35 @@
-# ApniBus QA Report
+# ApniBus QA & Production Readiness Report
 
-Date: 2026-09-08
+Date: 2026-11-29
 
-## Verified
+## 1. Automated & Build Verification
 
-- Backend automated tests: 7 passed.
-- Frontend production build: passed with Vite.
-- Backend and frontend dependency audits: 0 vulnerabilities after `npm audit fix`.
-- Local backend health: HTTP 200, MongoDB connected.
-- Deployed health: HTTP 200, MongoDB connected.
-- Deployed gateway: loaded successfully with no browser console errors.
-- Deployed passenger station search: `Rewari Stand` to `Gurgaon Bus Stand` returned 3 buses.
-- Deployed live status: `HR47-1001` opened the vertical route stepper with four stops, schedule fields, seat summary, offline state, and map toggle.
-- Deployed search API: `Rewari` returned matching route/bus data.
-- Local wrong-driver-password flow: stayed on the login screen and displayed `Invalid Credentials`.
-- Production unauthenticated journey write: returned HTTP 401 after the authorization deployment.
-- Driver ownership guard: code-level review and build verification confirm unassigned buses cannot be managed by driver sessions.
-- Local server lifecycle: health passed after restart and the listening port was released after shutdown.
-- JWT tests: malformed signatures and unsupported algorithms are rejected; valid tokens continue to verify.
-- Render manifest: explicit production `NODE_ENV` and deployed `CORS_ORIGINS` are configured.
-- Deployed API matrix: public stops/routes/schedules/buses/search endpoints returned 200; analytics, operations, and `/api/users/me` correctly returned 401 without a session.
-- Responsive smoke checks: local passenger dashboard rendered at 390x844 mobile, 768x1024 tablet, and 1440x900 desktop viewport sizes without navigation or console errors.
-- Deployment observability: `/api/health` now reports `environment` and the Render commit version for exact rollout verification.
-- Auth UX: Authority and Driver now restore valid sessions through `/api/users/me` and provide explicit logout controls; build verification passed. A valid credential session is still required for browser success-path execution.
-- Latest session-lifecycle frontend commit is pushed to GitHub, but Render currently serves the previous frontend asset hash. The Render dashboard redirects to sign-in in this environment, so a user-authenticated Manual Deploy is still required before production UI rollout can be verified.
+- **Backend Automated Unit Tests (`npm --prefix backend test`)**: 12 / 12 passed (`verifyToken`, `signToken`, `haversineDistanceKm`, `calculateEtaForBus`, `validateCoordinates`, `Bus` seat derivation & clamping, `Stop` GeoJSON sync, `LocationHistory` GeoJSON sync).
+- **Frontend Production Build (`npm --prefix frontend run build`)**: Passed with Vite (`dist/` bundle generated with route-level code splitting for `HomePage`, `PassengerPage`, `SearchResultsPage`, `LiveStatusPage`, `DriverPage`, `AuthorityPage`, and `AuthorityBusStatusPage`).
+- **Database & Bootstrap Health**: Connected to MongoDB (`mongoState: 1`, `mongoStatus: "connected"`), automatically synchronizing default `authority` (`admin@apnibus.com`), `driver` (`DRIVER_001`), 4 corridor stops (`Rewari Stand`, `Dharuhera`, `Manesar`, `Gurgaon Bus Stand`), `Route_101`, `HR47-1001`, and stop schedules.
 
-## Partial Or Data-Dependent
+## 2. Bugs Found & Fixed
 
-- Authority dashboard success flow was not completed because the documented sample authority account is not present in the local database. One login attempt correctly rejected the credentials.
-- Driver dashboard success flow, GPS streaming, manual check-in, and realtime seat updates require a valid driver account assigned to a bus and browser GPS permission.
-- Authority CRUD create/update/delete flows require a valid authority session. Destructive delete operations were not run during QA.
-- The production dataset currently contains buses and routes, but the tested search results were offline at test time, so live movement could not be validated with a real active driver.
+| # | Bug | Root Cause | Fix & Verification |
+| :- | :--- | :--- | :--- |
+| 1 | **Mongoose 9 `pre('validate')` Crash (`TypeError: next is not a function`)** | `Bus.js`, `Stop.js`, and `LocationHistory.js` declared `pre('validate', function(next) { ... next(); })`. Mongoose 9 (`^9.9.1`) no longer passes a `next` callback to synchronous `pre('validate')` hooks. | Removed `next` callback invocation from all three models and added unit tests in `backend/tests/validate.test.js`. |
+| 2 | **`seatsAvailable` Ignored on Bus Creation** | `BusSchema` defaulted `occupiedSeats` to `0`, so `this.occupiedSeats !== undefined` was always `true` during validation, overwriting `seatsAvailable` with `totalSeats`. | Checked `this.isModified('seatsAvailable') && !this.isModified('occupiedSeats')` in `Bus.js` and normalized seat payloads in `routes/buses.js`. |
+| 3 | **Unmatched Search Query Returning All Buses** | In `routes/search.js`, when `from`, `to`, or `query` matched zero stops/routes, `busConditions` was empty (`[]`) and `Bus.find({})` returned every bus in the database. | Short-circuited `GET /api/search` to return `results: []` when a search filter is active and `busConditions` is empty, plus added single-bound `from` / `to` route filtering. |
+| 4 | **Mass Assignment on `PATCH /api/buses/:id`** | `Object.assign(bus, updates)` merged un-whitelisted `req.body` fields onto `Bus`, allowing driver sessions to mutate administrative fields. | Added explicit `AUTHORITY_MUTABLE_FIELDS` and `DRIVER_MUTABLE_FIELDS` whitelists in `routes/buses.js`. |
+| 5 | **`stop-trip` Missing Broadcast & `manual-check-in` Offline State** | `stop-trip` in `server.js` only emitted `trip-stopped` to the driver socket instead of broadcasting `emitBusPayload` to route watchers; `manual-check-in` did not set `liveStatus: 'online'`. | Broadcast `emitBusPayload` on `stop-trip` and updated `manual-check-in` to mark the vehicle `online` with active timestamps. |
+| 6 | **Stale Default Accounts & Missing Self-Service Auth UI** | Pre-existing `admin@apnibus.com` and `DRIVER_001` records in MongoDB had mismatched password hashes, and the frontend lacked Signup, Password Reset, and Operator Provisioning UI. | Added startup credential synchronization in `utils/bootstrap.js`, flexible `driverId`/email lookup in `POST /api/users/login`, `POST /api/users/reset-password`, and UI tabs for Sign In, Bootstrap/Provisioning, and Password Reset. |
 
-## Deployment
+## 3. Functional & UI/UX Verification Matrix
 
-- URL: https://apnibus-fuao.onrender.com
-- Git commits: `7190daa` and `80ca609`
-- GitHub branch: `main`
-- Render auto-deploy: completed; the new authorization behavior was observed in production.
+- **Gateway (`/`)**: Verified live `API Online` and `DB Ready` indicators, hero Quick Search (`HR47-1001`), popular stop chips, telemetry architecture diagram, and role workspace cards.
+- **Passenger Planner (`/passenger`)**: Verified Station-to-Station search (`Rewari Stand` to `Gurgaon Bus Stand`), 1-click Origin/Destination Swap button, Popular Corridor cards, Direct Bus Lookup, Recent Lookups, and Nearby Boarding Stations GPS trigger.
+- **Search Results (`/search-results`)**: Verified 3-column visual transit cards, route progress diagram, `SeatOccupancyBar`, filter pills (`All`, `Live GPS Online`, `Seats Available`, `On Time`), and sorting (`Live & Recommended`, `Fastest ETA`, `Most Seats Free`, `Bus Number A–Z`).
+- **Live Status (`/live-status`)**: Verified Journey Progress bar, 4 visual KPI cards (Approaching Stop, Estimated Arrival, Schedule Status, Conic Seat Capacity ring), Leaflet map toggle, and Vertical Route Timeline.
+- **Driver Cockpit (`/driver`)**: Verified invalid-credential error handling, `Sign In` and `Change / Reset PIN` modes, `DRIVER_001` login, vehicle & route selector, cruising speed bar, 1-tap stop check-in, and `-1`/`+1` seat occupancy controls.
+- **Authority Command Center (`/authority` & `/authority/bus/:busNumber`)**: Verified `Sign In` / `Bootstrap Admin` / `Reset Password` tabs, 8 KPI metric cards, 4 accessible workspace tabs (`Overview & Live Radar`, `Fleet & Assignments`, `Routes, Stops & Schedules`, `Operations & Audit`), fleet sorting/pagination, operator provisioning, and straight-line corridor inspector.
+- **Error Handling & Responsiveness**: Verified custom 404 Not Found page on invalid paths and responsive layout across mobile (`390x844`), tablet (`768x1024`), and desktop (`1440x900`) viewports.
 
-## Remaining Actions
+## 4. Deployment
 
-1. Create or confirm one authority account in MongoDB.
-2. Create or confirm one driver account with matching `driverId` and bus `assignedDriverId`.
-3. Run the authenticated authority CRUD matrix.
-4. Run the driver GPS, stop check-in, seat update, Socket.IO reconnect, and passenger live-update matrix with a real device or mocked GPS.
-5. Sign in to Render and trigger Manual Deploy for the latest `main` commit, then recheck the frontend asset hash.
+- **Production URL**: [https://apnibus-fuao.onrender.com](https://apnibus-fuao.onrender.com)
+- **GitHub Branch**: `main`
