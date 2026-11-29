@@ -194,6 +194,16 @@ router.get('/', async (req, res) => {
             busConditions.push({ stops: { $in: matchingStopIds } });
         }
 
+        const hasSearchFilter = Boolean(query || from || to);
+        if (hasSearchFilter && busConditions.length === 0) {
+            return res.json({
+                query,
+                from,
+                to,
+                results: []
+            });
+        }
+
         let buses = await Bus.find(busConditions.length ? { $or: busConditions } : {})
             .populate('stops')
             .populate({
@@ -203,17 +213,29 @@ router.get('/', async (req, res) => {
             .sort({ isJourneyActive: -1, updatedAt: -1 })
             .limit(25);
 
-        if (from && to) {
-            const fromRegex = new RegExp(escapeRegex(from), 'i');
-            const toRegex = new RegExp(escapeRegex(to), 'i');
+        if (from || to) {
+            const fromRegex = from ? new RegExp(escapeRegex(from), 'i') : null;
+            const toRegex = to ? new RegExp(escapeRegex(to), 'i') : null;
 
             buses = buses.filter((bus) => {
                 const routeStops = bus.route?.stops?.length ? bus.route.stops : bus.stops;
-                const names = routeStops.map(stopName);
-                const fromIndex = names.findIndex((name) => fromRegex.test(name));
-                const toIndex = names.findIndex((name) => toRegex.test(name));
+                const names = (routeStops || []).map(stopName);
+                const fromIndex = fromRegex ? names.findIndex((name) => fromRegex.test(name)) : -1;
+                const toIndex = toRegex ? names.findIndex((name) => toRegex.test(name)) : -1;
 
-                return fromIndex !== -1 && toIndex !== -1 && fromIndex < toIndex;
+                if (fromRegex && toRegex) {
+                    return fromIndex !== -1 && toIndex !== -1 && fromIndex < toIndex;
+                }
+
+                if (fromRegex) {
+                    return fromIndex !== -1;
+                }
+
+                if (toRegex) {
+                    return toIndex !== -1;
+                }
+
+                return true;
             });
         }
 

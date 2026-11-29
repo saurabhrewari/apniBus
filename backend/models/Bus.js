@@ -114,18 +114,22 @@ const BusSchema = new mongoose.Schema({
     }
 }, { timestamps: true });
 
-BusSchema.pre('validate', function normalizeSeats(next) {
-    const totalSeats = Number(this.totalSeats) || 0;
-    const hasOccupiedSeats = this.occupiedSeats !== undefined && this.occupiedSeats !== null;
-    const derivedOccupiedSeats =
-        hasOccupiedSeats
-            ? Number(this.occupiedSeats)
-            : totalSeats - (Number(this.seatsAvailable) || 0);
+BusSchema.pre('validate', function normalizeSeats() {
+    const totalSeats = Math.max(Number(this.totalSeats) || 0, 0);
+    const availableModified = this.isModified('seatsAvailable') && !this.isModified('occupiedSeats');
+    const hasOccupiedSeats =
+        !availableModified &&
+        this.occupiedSeats !== undefined &&
+        this.occupiedSeats !== null;
+
+    const derivedOccupiedSeats = hasOccupiedSeats
+        ? Number(this.occupiedSeats)
+        : totalSeats - (Number(this.seatsAvailable) || 0);
     const occupiedSeats = Math.min(Math.max(derivedOccupiedSeats || 0, 0), totalSeats);
 
+    this.totalSeats = totalSeats;
     this.occupiedSeats = occupiedSeats;
     this.seatsAvailable = Math.max(totalSeats - occupiedSeats, 0);
-    next();
 });
 
 BusSchema.index({ routeId: 1, isActive: 1 });

@@ -23,6 +23,7 @@ const { validateCoordinates } = require('./middleware/validate');
 const { calculateEtaForBus, serializeStop } = require('./utils/tracking');
 const { recordAudit } = require('./utils/audit');
 const { verifyToken } = require('./utils/token');
+const { ensureBootstrapData } = require('./utils/bootstrap');
 
 function hasEta(value) {
     return value && Number.isFinite(Number(value.etaMinutes));
@@ -239,7 +240,10 @@ app.use(errorHandler);
 
 // ============== DATABASE CONNECTION ==============
 mongoose.connect(process.env.MONGO_URI)
-    .then(() => console.log("MongoDB connected successfully!"))
+    .then(async () => {
+        console.log("MongoDB connected successfully!");
+        await ensureBootstrapData();
+    })
     .catch(err => console.error('MongoDB connection error:', err));
 
 // ============== OFFLINE DETECTION ==============
@@ -545,19 +549,31 @@ io.on("connection", function (socket) {
                 },
                 { sort: { startedAt: -1 } }
             );
+            const now = new Date();
             const updatedBus = await Bus.findByIdAndUpdate(
                 bus._id,
                 {
                     $set: {
                         currentStopIndex: nextStopIndex,
+                        liveStatus: 'online',
+                        isJourneyActive: true,
+                        lastActiveAt: now,
+                        ...(checkedStop?.coordinates?.latitude && checkedStop?.coordinates?.longitude
+                            ? {
+                                  currentLocation: {
+                                      latitude: Number(checkedStop.coordinates.latitude),
+                                      longitude: Number(checkedStop.coordinates.longitude)
+                                  }
+                              }
+                            : {}),
                         lastEta: {
                             nextStopId: routeStops[nextStopIndex]?._id,
                             nextStopName: getStopName(routeStops[nextStopIndex]),
                             distanceKm: 0,
-                            etaMinutes: 0,
+                            etaMinutes: 1,
                             status: 'On Time',
                             delayMinutes: 0,
-                            calculatedAt: new Date()
+                            calculatedAt: now
                         }
                     }
                 },
@@ -741,12 +757,25 @@ io.on("connection", function (socket) {
             bus.lastActiveAt = new Date();
             await bus.save();
 
-            socket.emit('trip-stopped', {
+            const seatSummary = getSeatSummary(bus);
+            const stoppedPayload = {
                 busId: bus._id,
                 busNumber: bus.busNumber,
+                routeId: bus.routeId,
+                routeNumber: bus.route?.routeNumber || bus.routeId,
+                currentStopIndex: bus.currentStopIndex,
+                currentLocation: bus.currentLocation,
+                ...seatSummary,
                 liveStatus: bus.liveStatus,
-                isJourneyActive: bus.isJourneyActive
-            });
+                isJourneyActive: bus.isJourneyActive,
+                isActive: bus.isActive,
+                lastActiveAt: bus.lastActiveAt,
+                eta: null,
+                updatedAt: bus.updatedAt
+            };
+
+            emitBusPayload(io, bus, stoppedPayload);
+            socket.emit('trip-stopped', stoppedPayload);
         } catch (error) {
             console.error('Stop trip error:', error.message);
         }

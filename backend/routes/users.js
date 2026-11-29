@@ -116,7 +116,19 @@ router.post('/login', async (req, res) => {
             return sendError(res, 'email and password are required', 400);
         }
 
-        const user = await User.findOne({ email: String(email).toLowerCase() });
+        const rawIdentifier = String(email).trim();
+        const lowerEmail = rawIdentifier.toLowerCase();
+        const localId = lowerEmail.endsWith('@apnibus.local')
+            ? rawIdentifier.slice(0, -'@apnibus.local'.length)
+            : rawIdentifier;
+
+        const user = await User.findOne({
+            $or: [
+                { email: lowerEmail },
+                { driverId: localId },
+                { driverId: localId.toUpperCase() }
+            ]
+        });
         if (!user || !user.isActive) {
             return sendError(res, 'Invalid Credentials', 400);
         }
@@ -164,13 +176,115 @@ router.post('/login', async (req, res) => {
     }
 });
 
+router.get('/bootstrap-status', async (_req, res) => {
+    try {
+        const hasAuthority = Boolean(await User.exists({ role: 'authority' }));
+        return sendSuccess(
+            res,
+            {
+                hasAuthority,
+                canSelfBootstrapAuthority: !hasAuthority
+            },
+            'Bootstrap status loaded'
+        );
+    } catch (err) {
+        console.error('Bootstrap status error:', err.message);
+        return sendError(res, 'Server Error');
+    }
+});
+
+router.get('/', requireAuth(['authority']), async (_req, res) => {
+    try {
+        const users = await User.find()
+            .select('_id name email role driverId isActive lastLoginAt createdAt')
+            .sort({ role: 1, createdAt: -1 });
+        return sendSuccess(
+            res,
+            { users: users.map(publicUser) },
+            'Users loaded'
+        );
+    } catch (err) {
+        console.error('List users error:', err.message);
+        return sendError(res, 'Server Error');
+    }
+});
+
+router.post('/reset-password', optionalAuth, async (req, res) => {
+    try {
+        const rawIdentifier = String(req.body.email || req.body.driverId || '').trim();
+        const currentPassword = String(req.body.currentPassword || '');
+        const newPassword = String(req.body.newPassword || '');
+
+        if (!rawIdentifier || !newPassword) {
+            return sendError(res, 'Account identifier and newPassword are required', 400);
+        }
+
+        const passwordErrors = validatePassword(newPassword);
+        if (passwordErrors.length > 0) {
+            return sendError(res, 'Password policy failed', 400, passwordErrors);
+        }
+
+        const normalizedEmail = rawIdentifier.includes('@')
+            ? rawIdentifier.toLowerCase()
+            : `${rawIdentifier.toLowerCase()}@apnibus.local`;
+
+        const user = await User.findOne({
+            $or: [
+                { email: normalizedEmail },
+                { email: rawIdentifier.toLowerCase() },
+                { driverId: rawIdentifier }
+            ]
+        });
+
+        if (!user) {
+            return sendError(res, 'Account not found', 404);
+        }
+
+        const isAuthorityAdmin = req.user?.role === 'authority';
+        if (!isAuthorityAdmin) {
+            if (!currentPassword) {
+                return sendError(
+                    res,
+                    'Current password is required (or ask an Authority administrator to reset your PIN)',
+                    403
+                );
+            }
+            const matchesCurrent = await bcrypt.compare(currentPassword, user.password);
+            if (!matchesCurrent) {
+                return sendError(res, 'Current password is incorrect', 400);
+            }
+        }
+
+        const salt = await bcrypt.genSalt(12);
+        user.password = await bcrypt.hash(newPassword, salt);
+        user.failedLoginAttempts = 0;
+        user.lockedUntil = null;
+        await user.save();
+
+        await recordAudit({
+            req,
+            actorId: req.user?.id || user._id,
+            actorRole: req.user?.role || user.role,
+            action: 'user.passwordReset',
+            entityType: 'User',
+            entityId: user._id,
+            entityLabel: user.email
+        });
+
+        return sendSuccess(res, { user: publicUser(user) }, 'Password updated successfully');
+    } catch (err) {
+        console.error('Password reset error:', err.message);
+        return sendError(res, 'Server Error');
+    }
+});
+
 router.get('/me', requireAuth(), async (req, res) => {
     if (!req.user) {
         return sendSuccess(res, { user: null }, 'No active session');
     }
 
     const user = await User.findById(req.user.id).select('-password');
-    return sendSuccess(res, { user }, 'Current user loaded');
+    return sendSuccess(res, { user: user ? publicUser(user) : null }, 'Current user loaded');
 });
 
 module.exports = router;

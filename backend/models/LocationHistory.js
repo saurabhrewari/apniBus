@@ -71,7 +71,7 @@ const LocationHistorySchema = new mongoose.Schema(
     { timestamps: true }
 );
 
-LocationHistorySchema.pre('validate', function syncGeoPoint(next) {
+LocationHistorySchema.pre('validate', function syncGeoPoint() {
     if (this.location?.latitude !== undefined && this.location?.longitude !== undefined) {
         this.geo = {
             type: 'Point',
@@ -81,8 +81,6 @@ LocationHistorySchema.pre('validate', function syncGeoPoint(next) {
             ]
         };
     }
-
-    next();
 });
 
 LocationHistorySchema.index({ geo: '2dsphere' });

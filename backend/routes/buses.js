@@ -21,8 +21,11 @@ function parseLocation(currentLocation) {
     return { latitude, longitude };
 }
 
-function normalizeSeatPayload(body) {
-    const totalSeats = Number(body.totalSeats);
+function normalizeSeatPayload(body, fallbackTotalSeats) {
+    const rawTotal = body.totalSeats ?? fallbackTotalSeats;
+    const totalSeats = Number(rawTotal);
+    const hasOccupied = body.occupiedSeats !== undefined && body.occupiedSeats !== null && body.occupiedSeats !== '';
+    const hasAvailable = body.seatsAvailable !== undefined && body.seatsAvailable !== null && body.seatsAvailable !== '';
     const occupiedSeats = Number(body.occupiedSeats);
     const seatsAvailable = Number(body.seatsAvailable);
     const updates = {};
@@ -31,14 +34,38 @@ function normalizeSeatPayload(body) {
         updates.totalSeats = Math.max(totalSeats, 0);
     }
 
-    if (Number.isFinite(occupiedSeats)) {
+    if (hasOccupied && Number.isFinite(occupiedSeats)) {
         updates.occupiedSeats = Math.max(occupiedSeats, 0);
-    } else if (Number.isFinite(seatsAvailable) && Number.isFinite(totalSeats)) {
+    } else if (hasAvailable && Number.isFinite(seatsAvailable) && Number.isFinite(totalSeats)) {
         updates.occupiedSeats = Math.max(totalSeats - seatsAvailable, 0);
     }
 
     return updates;
 }
+
+const AUTHORITY_MUTABLE_FIELDS = [
+    'busNumber',
+    'model',
+    'busType',
+    'routeId',
+    'departureTime',
+    'arrivalTime',
+    'totalSeats',
+    'occupiedSeats',
+    'assignedDriverId',
+    'averageSpeedKmph',
+    'currentStopIndex',
+    'isJourneyActive',
+    'isActive',
+    'liveStatus'
+];
+
+const DRIVER_MUTABLE_FIELDS = [
+    'occupiedSeats',
+    'currentStopIndex',
+    'isJourneyActive',
+    'liveStatus'
+];
 
 function canDriverManageBus(req, bus) {
     if (req.user?.role !== 'driver') {
@@ -76,25 +103,27 @@ router.post('/', requireAuth(['authority']), async (req, res) => {
             return sendError(res, 'currentLocation must include valid latitude and longitude', 400);
         }
 
-        const existingBus = await Bus.findOne({ busNumber });
+        const cleanBusNumber = String(busNumber).trim();
+        const existingBus = await Bus.findOne({ busNumber: cleanBusNumber });
         if (existingBus) {
             return sendError(res, 'Bus with this number already exists', 400);
         }
 
-        const route = routeNumber ? await Route.findOne({ routeNumber }) : null;
+        const cleanRouteNumber = routeNumber ? String(routeNumber).trim() : '';
+        const route = cleanRouteNumber ? await Route.findOne({ routeNumber: cleanRouteNumber }) : null;
         const routeStops = route?.stops || [];
+        const seatPayload = normalizeSeatPayload(req.body, 30);
         const bus = await Bus.create({
-            busNumber,
-            routeId: routeId || routeNumber,
+            busNumber: cleanBusNumber,
+            routeId: routeId ? String(routeId).trim() : cleanRouteNumber,
             route: route?._id,
             stops: routeStops,
             currentLocation: location,
-            seatsAvailable,
-            occupiedSeats,
-            totalSeats,
-            model,
-            busType,
-            assignedDriverId
+            totalSeats: seatPayload.totalSeats ?? 30,
+            occupiedSeats: seatPayload.occupiedSeats ?? 0,
+            model: model ? String(model).trim() : undefined,
+            busType: busType ? String(busType).trim() : 'Standard',
+            assignedDriverId: assignedDriverId ? String(assignedDriverId).trim() : undefined
         });
 
         await recordAudit({
@@ -137,23 +166,6 @@ router.get('/', async (req, res) => {
 
 router.patch('/:id', requireAuth(['authority', 'driver']), async (req, res) => {
     try {
-        const { routeNumber } = req.body;
-        const updates = { ...req.body, ...normalizeSeatPayload(req.body) };
-
-        if (routeNumber) {
-            const route = await Route.findOne({ routeNumber });
-            if (!route) {
-                return sendError(res, 'Route not found', 404);
-            }
-
-            updates.route = route._id;
-            updates.routeId = route.routeNumber;
-            updates.stops = route.stops;
-        }
-
-        delete updates.routeNumber;
-        delete updates.seatsAvailable;
-
         let bus = await Bus.findById(req.params.id);
         if (!bus) {
             return sendError(res, 'Bus not found', 404);
@@ -161,6 +173,47 @@ router.patch('/:id', requireAuth(['authority', 'driver']), async (req, res) => {
 
         if (!canDriverManageBus(req, bus)) {
             return sendError(res, 'This bus is not assigned to your driver account', 403);
+        }
+
+        const isDriver = req.user?.role === 'driver';
+        const allowedFields = isDriver ? DRIVER_MUTABLE_FIELDS : AUTHORITY_MUTABLE_FIELDS;
+        const rawUpdates = { ...req.body, ...normalizeSeatPayload(req.body, bus.totalSeats) };
+        const updates = {};
+
+        for (const field of allowedFields) {
+            if (rawUpdates[field] !== undefined) {
+                updates[field] = rawUpdates[field];
+            }
+        }
+
+        if (!isDriver && req.body.currentLocation !== undefined) {
+            if (req.body.currentLocation === null) {
+                updates.currentLocation = null;
+            } else {
+                const parsedLoc = parseLocation(req.body.currentLocation);
+                if (!parsedLoc) {
+                    return sendError(res, 'currentLocation must include valid latitude and longitude', 400);
+                }
+                updates.currentLocation = parsedLoc;
+            }
+        }
+
+        if (!isDriver && req.body.routeNumber !== undefined) {
+            const cleanRouteNumber = String(req.body.routeNumber || '').trim();
+            if (!cleanRouteNumber) {
+                updates.route = null;
+                updates.routeId = '';
+                updates.stops = [];
+            } else {
+                const route = await Route.findOne({ routeNumber: cleanRouteNumber });
+                if (!route) {
+                    return sendError(res, 'Route not found', 404);
+                }
+
+                updates.route = route._id;
+                updates.routeId = route.routeNumber;
+                updates.stops = route.stops;
+            }
         }
 
         Object.assign(bus, updates);

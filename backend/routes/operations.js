@@ -19,10 +19,10 @@ function limitFromQuery(value, fallback = 50, max = 200) {
 router.get('/trips', requireAuth(['authority']), async (req, res) => {
     try {
         const filter = {};
-        if (req.query.status) filter.status = req.query.status;
-        if (req.query.busNumber) filter.busNumber = req.query.busNumber;
-        if (req.query.routeNumber) filter.routeNumber = req.query.routeNumber;
-        if (req.query.driverId) filter.driverId = req.query.driverId;
+        if (req.query.status) filter.status = String(req.query.status);
+        if (req.query.busNumber) filter.busNumber = String(req.query.busNumber);
+        if (req.query.routeNumber) filter.routeNumber = String(req.query.routeNumber);
+        if (req.query.driverId) filter.driverId = String(req.query.driverId);
 
         const trips = await Trip.find(filter)
             .populate('bus', 'busNumber totalSeats occupiedSeats seatsAvailable liveStatus')
@@ -40,9 +40,9 @@ router.get('/trips', requireAuth(['authority']), async (req, res) => {
 router.get('/audit-logs', requireAuth(['authority']), async (req, res) => {
     try {
         const filter = {};
-        if (req.query.entityType) filter.entityType = req.query.entityType;
-        if (req.query.action) filter.action = req.query.action;
-        if (req.query.actorRole) filter.actorRole = req.query.actorRole;
+        if (req.query.entityType) filter.entityType = String(req.query.entityType);
+        if (req.query.action) filter.action = String(req.query.action);
+        if (req.query.actorRole) filter.actorRole = String(req.query.actorRole);
 
         const logs = await AuditLog.find(filter)
             .sort({ createdAt: -1 })
@@ -58,9 +58,9 @@ router.get('/audit-logs', requireAuth(['authority']), async (req, res) => {
 router.get('/location-history', requireAuth(['authority']), async (req, res) => {
     try {
         const filter = {};
-        if (req.query.busNumber) filter.busNumber = req.query.busNumber;
-        if (req.query.routeNumber) filter.routeNumber = req.query.routeNumber;
-        if (req.query.driverId) filter.driverId = req.query.driverId;
+        if (req.query.busNumber) filter.busNumber = String(req.query.busNumber);
+        if (req.query.routeNumber) filter.routeNumber = String(req.query.routeNumber);
+        if (req.query.driverId) filter.driverId = String(req.query.driverId);
 
         const locations = await LocationHistory.find(filter)
             .populate('bus', 'busNumber')

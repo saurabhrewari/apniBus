@@ -66,7 +66,7 @@ const StopSchema = new mongoose.Schema({
     }
 }, { timestamps: true });
 
-StopSchema.pre('validate', function syncLegacyName(next) {
+StopSchema.pre('validate', function syncLegacyName() {
     if (!this.stopName && this.name) {
         this.stopName = this.name;
     }
@@ -84,8 +84,6 @@ StopSchema.pre('validate', function syncLegacyName(next) {
             ]
         };
     }
-
-    next();
 });
 
 StopSchema.index({ stopName: 'text', name: 'text' });
