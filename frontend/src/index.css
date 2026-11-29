@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -7,37 +7,121 @@
 @layer base {
   :root {
     color-scheme: dark;
+    --in-oklab: ;
+    --in-oklch: ;
+    --scrollbar-thumb: #334155;
+    --scrollbar-track: #0b1528;
+    --accent-tide: #38bdf8;
+    --accent-moss: #34d399;
+    --accent-ember: #f97316;
+  }
+
+  @supports (background: linear-gradient(in oklab, white, black)) {
+    :root {
+      --in-oklab: in oklab;
+      --in-oklch: in oklch;
+    }
   }
 
   html {
-    font-family: 'Plus Jakarta Sans', sans-serif;
-    background: #07111f;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #060d1a;
+    scroll-behavior: smooth;
   }
 
   body {
     margin: 0;
     min-height: 100vh;
     background:
-      radial-gradient(circle at top left, rgba(56, 189, 248, 0.12), transparent 26%),
-      radial-gradient(circle at bottom right, rgba(249, 115, 22, 0.14), transparent 22%),
-      #07111f;
+      radial-gradient(circle at 12% 8%, rgba(56, 189, 248, 0.14), transparent 28%),
+      radial-gradient(circle at 88% 12%, rgba(52, 211, 153, 0.09), transparent 26%),
+      radial-gradient(circle at 85% 88%, rgba(249, 115, 22, 0.12), transparent 25%),
+      linear-gradient(180deg var(--in-oklab), #060d1a 0%, #091326 55%, #060d1a 100%);
     color: #e6f2ff;
+    -webkit-font-smoothing: antialiased;
   }
 
   * {
     box-sizing: border-box;
   }
 
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    text-wrap: balance;
+  }
+
+  p,
+  li,
+  blockquote,
+  .pretty-text {
+    text-wrap: pretty;
+  }
+
   button,
   input,
-  select {
+  select,
+  textarea {
     font: inherit;
+  }
+
+  :where(button) {
+    transition:
+      box-shadow 150ms ease-out,
+      scale 150ms ease-out,
+      background-color 150ms ease-out,
+      border-color 150ms ease-out,
+      color 150ms ease-out;
+  }
+
+  button:not(:disabled):hover {
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.28);
+  }
+
+  button:not(:disabled):active {
+    scale: 0.98;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid #38bdf8;
+    outline-offset: 3px;
   }
 }
 
 @layer components {
   .glass-panel {
-    @apply border border-white/10 bg-white/10 shadow-glow backdrop-blur-xl;
+    @apply border border-white/10 bg-slate-900/65 shadow-card backdrop-blur-xl;
+  }
+
+  .surface-card {
+    @apply rounded-2xl border border-white/10 bg-slate-950/75 shadow-card backdrop-blur-md;
+  }
+
+  .surface-card-interactive {
+    @apply rounded-2xl border border-white/10 bg-slate-950/75 shadow-card backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:border-tide/40 hover:bg-slate-900/80;
+  }
+
+  .input-field {
+    @apply w-full rounded-xl border border-white/10 bg-slate-950/90 px-4 py-3 text-sm text-white transition placeholder:text-slate-500 hover:border-white/20 focus:border-tide/70;
+  }
+
+  .btn-primary-tide {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-tide px-5 py-3 text-sm font-semibold text-slate-950 shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary-moss {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-moss px-5 py-3 text-sm font-semibold text-slate-950 shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary-ember {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-ember px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .font-display {
@@ -45,13 +129,77 @@
   }
 }
 
+/* Accessible Tablist Indicator */
+[role="tab"] {
+  position: relative;
+}
+
+[role="tab"][aria-selected="true"] {
+  color: var(--tab-accent, #38bdf8);
+}
+
+[role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.5rem 0;
+  border-block-end: 3px solid var(--tab-accent, #38bdf8);
+  border-radius: 999px;
+}
+
+/* Custom Scrollbar with Standard + Legacy WebKit Fallback */
+.custom-scrollbar {
+  --scrollbar-thumb: #334155;
+  --scrollbar-track: #0b1528;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .custom-scrollbar {
+    scrollbar-width: auto;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+/* Conic progress ring utility */
+.occupancy-ring {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, #0b1528 74%, transparent 76% 100%),
+    conic-gradient(var(--ring-color, #34d399) var(--ring-percent, 0%), rgba(255, 255, 255, 0.1) 0%);
+}
+
+/* Subtle grid background accent */
+.bg-grid-pattern {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
 .leaflet-container {
-  background: #0f1b2d;
+  background: #0b1528;
+  font-family: 'Plus Jakarta Sans', sans-serif;
 }
 
 .leaflet-control-attribution {
-  background: rgba(7, 17, 31, 0.72) !important;
-  color: #dbeafe !important;
+  background: rgba(6, 13, 26, 0.78) !important;
+  color: #cbd5e1 !important;
+  backdrop-filter: blur(6px);
 }
 
 .leaflet-control-attribution a {
@@ -67,41 +215,43 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 20px;
-  border: 2px solid rgba(255, 255, 255, 0.7);
-  background: linear-gradient(145deg, #f97316 0%, #fb7185 55%, #1e293b 100%);
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  background: linear-gradient(145deg var(--in-oklab), #f97316 0%, #fb7185 55%, #0f172a 100%);
   color: white;
   font-family: 'Space Grotesk', sans-serif;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.24em;
-  box-shadow: 0 18px 35px rgba(15, 23, 42, 0.45);
+  letter-spacing: 0.2em;
+  box-shadow:
+    0 6px 14px rgba(15, 23, 42, 0.45),
+    0 18px 35px rgba(249, 115, 22, 0.35);
 }
 
 .bus-marker::after {
   content: '';
   position: absolute;
-  inset: -8px;
-  border-radius: 26px;
-  border: 1px solid rgba(125, 211, 252, 0.55);
+  inset: -7px;
+  border-radius: 23px;
+  border: 1.5px solid rgba(56, 189, 248, 0.65);
   animation: pulseRing 2.4s ease-out infinite;
 }
 
 @keyframes pulseRing {
   0% {
-    opacity: 0.8;
+    opacity: 0.85;
     transform: scale(0.92);
   }
 
   70% {
     opacity: 0;
-    transform: scale(1.18);
+    transform: scale(1.2);
   }
 
   100% {
     opacity: 0;
-    transform: scale(1.24);
+    transform: scale(1.26);
   }
 }

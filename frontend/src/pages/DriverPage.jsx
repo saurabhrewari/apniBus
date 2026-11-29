@@ -4,8 +4,22 @@ import { io } from 'socket.io-client';
 import api, { AUTH_TOKEN_KEY, clearAuthToken, getAuthToken } from '../lib/api';
 import { getSeatSummary, mergeLiveBus, normalizeBus, stopLabel } from '../lib/bus';
 import { SOCKET_URL } from '../config';
+import AppNavbar from '../components/AppNavbar';
+import {
+  AlertIcon,
+  BusIcon,
+  CheckCircleIcon,
+  LiveDot,
+  MapPinIcon,
+  RadarIcon,
+  RefreshIcon,
+  RouteIcon,
+  SeatIcon,
+  SeatOccupancyBar,
+  SteeringIcon
+} from '../components/UiIcons';
 
-const defaultStatus = 'Choose a bus and tap Start Trip.';
+const defaultStatus = 'Select your assigned bus and route, then tap Start Trip.';
 
 function isStopPassed(index, bus) {
   const currentIndex = Number(bus?.currentStopIndex) || 0;
@@ -18,7 +32,7 @@ function getProgressPercent(bus, stopCount) {
   }
 
   const currentIndex = Math.min(Number(bus?.currentStopIndex) || 0, stopCount - 1);
-  return (currentIndex / (stopCount - 1)) * 100;
+  return Math.round((currentIndex / (stopCount - 1)) * 100);
 }
 
 export default function DriverPage() {
@@ -30,6 +44,9 @@ export default function DriverPage() {
   const [routes, setRoutes] = useState([]);
   const [driverId, setDriverId] = useState('');
   const [driverPin, setDriverPin] = useState('');
+  const [authMode, setAuthMode] = useState('login');
+  const [newDriverPin, setNewDriverPin] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
   const [isDriverUnlocked, setIsDriverUnlocked] = useState(false);
   const [selectedBusNumber, setSelectedBusNumber] = useState('');
   const [selectedRouteNumber, setSelectedRouteNumber] = useState('');
@@ -84,7 +101,8 @@ export default function DriverPage() {
       return;
     }
 
-    api.get('/api/users/me')
+    api
+      .get('/api/users/me')
       .then((response) => {
         if (response.data.user?.role === 'driver') {
           setDriverId(response.data.user.driverId || response.data.user.email || '');
@@ -240,7 +258,7 @@ export default function DriverPage() {
     }
 
     setError('');
-    setStatus('Waiting for GPS fix...');
+    setStatus('Acquiring GPS satellite lock...');
     setIsSharing(true);
 
     const socket = ensureSocket();
@@ -261,7 +279,7 @@ export default function DriverPage() {
         lastTimestampRef.current = new Date().toLocaleTimeString();
         setLastLocation(payload);
         setSpeedKmph(payload.speedKmph);
-        setStatus('Location is sharing...');
+        setStatus('Live GPS stream active.');
         socket.emit('send-location', payload);
       },
       (geoError) => {
@@ -292,7 +310,10 @@ export default function DriverPage() {
   );
 
   const routeStops = selectedRoute?.stops?.length ? selectedRoute.stops : selectedBus?.stops || [];
-  const nextStopIndex = Math.min(Number(selectedBus?.currentStopIndex) || 0, Math.max(routeStops.length - 1, 0));
+  const nextStopIndex = Math.min(
+    Number(selectedBus?.currentStopIndex) || 0,
+    Math.max(routeStops.length - 1, 0)
+  );
   const nextStop = routeStops[nextStopIndex];
   const seats = seatState || getSeatSummary(selectedBus);
   const progressPercent = getProgressPercent(selectedBus, routeStops.length);
@@ -302,7 +323,12 @@ export default function DriverPage() {
     if (selectedBus) {
       setSeatState(getSeatSummary(selectedBus));
     }
-  }, [selectedBus?._id, selectedBus?.occupiedSeats, selectedBus?.seatsAvailable, selectedBus?.totalSeats]);
+  }, [
+    selectedBus?._id,
+    selectedBus?.occupiedSeats,
+    selectedBus?.seatsAvailable,
+    selectedBus?.totalSeats
+  ]);
 
   function manualCheckIn() {
     if (!socketRef.current || !selectedBusNumber || !routeStops.length) {
@@ -316,7 +342,7 @@ export default function DriverPage() {
       routeNumber: selectedRouteNumber,
       stopIndex: checkedIndex
     });
-    setStatus(`Manual check-in sent for ${stopLabel(routeStops[checkedIndex])}.`);
+    setStatus(`Checked in at ${stopLabel(routeStops[checkedIndex])}.`);
   }
 
   function updateSeats(deltaOrValue, mode = 'delta') {
@@ -342,15 +368,47 @@ export default function DriverPage() {
 
   function unlockDriver(event) {
     event.preventDefault();
+    setAuthNotice('');
     if (!driverId.trim() || !driverPin.trim()) {
       setError('Driver ID and PIN are required.');
       return;
     }
 
-    api.post('/api/users/login', {
-      email: driverId.includes('@') ? driverId : `${driverId}@apnibus.local`,
-      password: driverPin
-    })
+    if (authMode === 'reset') {
+      if (!newDriverPin.trim()) {
+        setError('Please enter your new security PIN (8+ chars, letters & numbers).');
+        return;
+      }
+
+      api
+        .post('/api/users/reset-password', {
+          driverId: driverId.trim(),
+          currentPassword: driverPin,
+          newPassword: newDriverPin
+        })
+        .then(() => {
+          setError('');
+          setDriverPin('');
+          setNewDriverPin('');
+          setAuthMode('login');
+          setAuthNotice('PIN updated successfully! Sign in with your new PIN.');
+        })
+        .catch((resetError) => {
+          const details = resetError.response?.data?.errors;
+          setError(
+            Array.isArray(details) && details.length
+              ? details.join('. ')
+              : resetError.response?.data?.msg || 'Could not update PIN.'
+          );
+        });
+      return;
+    }
+
+    api
+      .post('/api/users/login', {
+        email: driverId.includes('@') ? driverId : `${driverId}@apnibus.local`,
+        password: driverPin
+      })
       .then((response) => {
         if (response.data.user?.role && response.data.user.role !== 'driver') {
           setError('This account is not a driver account.');
@@ -381,203 +439,371 @@ export default function DriverPage() {
 
   if (!isDriverUnlocked) {
     return (
-      <main className="min-h-screen bg-ink text-mist">
-        <div className="mx-auto grid min-h-screen max-w-xl content-center px-4">
-          <form onSubmit={unlockDriver} className="rounded-2xl border border-white/10 bg-slate-950/70 p-6 shadow-glow">
-            <p className="text-sm uppercase tracking-[0.32em] text-moss">Driver Login</p>
-            <h1 className="mt-3 font-display text-4xl text-white">Start your shift</h1>
-            <label className="mt-6 grid gap-2 text-sm text-slate-300">
-              <span>Driver ID</span>
-              <input
-                value={driverId}
-                onChange={(event) => setDriverId(event.target.value)}
-                className="rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white outline-none focus:border-moss/60"
-              />
-            </label>
-            <label className="mt-4 grid gap-2 text-sm text-slate-300">
-              <span>PIN</span>
-              <input
-                value={driverPin}
-                onChange={(event) => setDriverPin(event.target.value)}
-                type="password"
-                className="rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white outline-none focus:border-moss/60"
-              />
-            </label>
-            {error ? <p className="mt-3 text-sm text-rose-200">{error}</p> : null}
-            <button type="submit" className="mt-5 w-full rounded-xl bg-moss px-4 py-3 font-semibold text-slate-950">
-              Enter Driver Console
+      <div className="min-h-screen bg-ink text-mist">
+        <AppNavbar roleLabel="Driver Authentication" roleAccent="text-moss" />
+
+        <main className="bg-grid-pattern mx-auto grid min-h-[calc(100vh-4.5rem)] max-w-md content-center px-4 py-10">
+          <form onSubmit={unlockDriver} className="surface-card relative overflow-hidden p-7">
+            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-moss via-emerald-400 to-tide" />
+
+            <div className="flex items-center gap-3.5">
+              <span className="grid h-12 w-12 place-items-center rounded-2xl border border-moss/30 bg-moss/15 text-moss">
+                <SteeringIcon className="h-6 w-6" />
+              </span>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-moss">
+                  Operator Console
+                </p>
+                <h1 className="font-display text-2xl font-bold text-white">
+                  Sign in to start shift
+                </h1>
+              </div>
+            </div>
+
+            <p className="mt-3 text-xs leading-relaxed text-slate-400">
+              Enter your assigned Driver ID (e.g. <code className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">DRIVER_001</code>) and security PIN to unlock live telemetry controls.
+            </p>
+
+            <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-slate-900/90 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setError('');
+                  setAuthNotice('');
+                }}
+                className={`rounded-lg py-2 text-xs font-semibold transition ${
+                  authMode === 'login' ? 'bg-white/12 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('reset');
+                  setError('');
+                  setAuthNotice('');
+                }}
+                className={`rounded-lg py-2 text-xs font-semibold transition ${
+                  authMode === 'reset' ? 'bg-white/12 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Change / Reset PIN
+              </button>
+            </div>
+
+            <div className="mt-5 grid gap-4">
+              <label className="grid gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                <span>Driver ID or Email</span>
+                <input
+                  value={driverId}
+                  onChange={(event) => setDriverId(event.target.value)}
+                  placeholder="DRIVER_001"
+                  autoComplete="username"
+                  className="input-field"
+                />
+              </label>
+
+              <label className="grid gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                <span>{authMode === 'reset' ? 'Current Security PIN' : 'Security PIN / Password'}</span>
+                <input
+                  value={driverPin}
+                  onChange={(event) => setDriverPin(event.target.value)}
+                  type="password"
+                  placeholder="••••••••"
+                  autoComplete="current-password"
+                  className="input-field"
+                />
+              </label>
+
+              {authMode === 'reset' ? (
+                <label className="grid gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  <span>New Security PIN (8+ chars, letters &amp; numbers)</span>
+                  <input
+                    value={newDriverPin}
+                    onChange={(event) => setNewDriverPin(event.target.value)}
+                    type="password"
+                    placeholder="NewPin12345"
+                    autoComplete="new-password"
+                    className="input-field"
+                  />
+                </label>
+              ) : null}
+            </div>
+
+            {authNotice ? (
+              <div className="mt-4 flex items-center gap-2 rounded-xl border border-moss/30 bg-moss/10 px-3.5 py-2.5 text-xs text-emerald-100">
+                <CheckCircleIcon className="h-4 w-4 shrink-0 text-moss" />
+                <span>{authNotice}</span>
+              </div>
+            ) : null}
+
+            {error ? (
+              <div className="mt-4 flex items-center gap-2 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-100">
+                <AlertIcon className="h-4 w-4 shrink-0 text-rose-300" />
+                <span>{error}</span>
+              </div>
+            ) : null}
+
+            <button type="submit" className="btn-primary-moss mt-6 w-full py-3.5">
+              <span>{authMode === 'reset' ? 'Update Driver PIN' : 'Unlock Driver Cockpit'}</span>
             </button>
-            <Link to="/" className="mt-4 inline-flex text-sm text-slate-300">Back to gateway</Link>
+
+            <div className="mt-5 border-t border-white/10 pt-4 text-center">
+              <Link to="/" className="text-xs font-medium text-slate-400 hover:text-white">
+                ← Return to Role Gateway
+              </Link>
+            </div>
           </form>
-        </div>
-      </main>
+        </main>
+      </div>
     );
   }
 
   return (
-    <main className="min-h-screen bg-ink text-mist">
-      <div className="mx-auto flex min-h-screen max-w-6xl flex-col gap-8 px-6 py-8 lg:px-10">
-        <header className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <p className="text-sm uppercase tracking-[0.35em] text-moss">
-              Driver Control
-            </p>
-            <h1 className="mt-2 font-display text-4xl text-white">
-              Share route-aware bus status live.
-            </h1>
-          </div>
-          <Link
-            to="/"
-            className="inline-flex w-fit rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm font-medium text-white transition hover:bg-white/10"
-          >
-            Back Home
-          </Link>
-          <button
-            type="button"
-            onClick={logout}
-            className="inline-flex w-fit rounded-full border border-rose-400/30 bg-rose-500/10 px-5 py-3 text-sm font-medium text-rose-100 transition hover:bg-rose-500/20"
-          >
-            Log out
-          </button>
-        </header>
+    <div className="min-h-screen bg-ink text-mist">
+      <AppNavbar
+        roleLabel={`Driver Cockpit · ${driverId || 'Operator'}`}
+        roleAccent="text-moss"
+        connectionState={connectionState}
+        connectionLabel={`Socket ${connectionState}`}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                loadBuses();
+                loadRoutes();
+              }}
+              className="btn-secondary text-xs"
+            >
+              <RefreshIcon className="h-3.5 w-3.5" />
+              <span>Sync Fleet</span>
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              className="inline-flex items-center justify-center rounded-xl border border-rose-400/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-100 transition hover:bg-rose-500/20"
+            >
+              Log out
+            </button>
+          </>
+        }
+      />
 
-        <section className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-          <div className="glass-panel rounded-[2rem] p-6 sm:p-8">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm uppercase tracking-[0.3em] text-tide">
-                  Trip Controls
-                </p>
-                <h2 className="mt-3 font-display text-2xl text-white">
-                  Pick a bus and start streaming.
-                </h2>
-              </div>
-              <span className="rounded-full border border-white/10 bg-black/20 px-3 py-2 text-xs uppercase tracking-[0.25em] text-slate-300">
-                Socket {connectionState}
+      <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:px-8">
+        {/* Top Live Shift Status Bar */}
+        <section className="surface-card relative overflow-hidden p-5">
+          <div
+            className={`absolute inset-x-0 top-0 h-1 ${
+              isSharing
+                ? 'bg-gradient-to-r from-moss via-tide to-moss'
+                : 'bg-gradient-to-r from-slate-700 to-slate-800'
+            }`}
+          />
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-4">
+              <span
+                className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl border ${
+                  isSharing
+                    ? 'border-moss/40 bg-moss/15 text-moss'
+                    : 'border-white/10 bg-white/5 text-slate-400'
+                }`}
+              >
+                <RadarIcon className={`h-6 w-6 ${isSharing ? 'animate-pulse' : ''}`} />
               </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-moss">
+                    {isSharing ? 'Broadcasting Live GPS' : 'Shift Standby'}
+                  </span>
+                  {selectedBusNumber ? (
+                    <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-xs text-white">
+                      {selectedBusNumber}
+                    </span>
+                  ) : null}
+                </div>
+                <h1 className="mt-1 font-display text-xl font-bold text-white sm:text-2xl">
+                  {status}
+                </h1>
+              </div>
             </div>
 
-            <div className="mt-8 grid gap-5">
-              <label className="grid gap-2 text-sm text-slate-300">
-                <span>Driver ID</span>
-                <input
-                  value={driverId}
-                  onChange={(event) => setDriverId(event.target.value)}
-                  disabled={isSharing}
-                  placeholder="Driver login or staff ID"
-                  className="rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-4 text-base text-white outline-none ring-0 transition placeholder:text-slate-500 focus:border-tide/60"
-                />
-              </label>
+            <div className="flex flex-wrap items-center gap-2">
+              {lastLocation ? (
+                <div className="rounded-xl border border-white/10 bg-slate-900/80 px-3.5 py-2 font-mono text-xs text-slate-300">
+                  <span>
+                    {lastLocation.latitude.toFixed(4)}, {lastLocation.longitude.toFixed(4)}
+                  </span>
+                  <span className="ml-2 text-slate-500">({lastTimestampRef.current})</span>
+                </div>
+              ) : (
+                <span className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-xs text-slate-400">
+                  No GPS packets sent yet
+                </span>
+              )}
+            </div>
+          </div>
 
-              <label className="grid gap-2 text-sm text-slate-300">
-                <span>Select bus</span>
-                <select
-                  value={selectedBusNumber}
-                  onChange={(event) => {
-                    const nextBus = buses.find((bus) => bus.busNumber === event.target.value);
-                    setSelectedBusNumber(event.target.value);
-                    setSelectedRouteNumber(nextBus?.route?.routeNumber || nextBus?.routeId || selectedRouteNumber);
-                  }}
-                  disabled={isSharing}
-                  className="rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-4 text-base text-white outline-none ring-0 transition focus:border-tide/60"
-                >
-                  <option value="">Choose a bus</option>
-                  {buses.map((bus) => (
-                    <option key={bus._id} value={bus.busNumber}>
-                      {bus.busNumber} {bus.routeId ? `- ${bus.routeId}` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
+          {error ? (
+            <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-100">
+              <AlertIcon className="h-4 w-4 shrink-0 text-rose-300" />
+              <span>{error}</span>
+            </div>
+          ) : null}
+        </section>
 
-              <label className="grid gap-2 text-sm text-slate-300">
-                <span>Select Route ID</span>
-                <select
-                  value={selectedRouteNumber}
-                  onChange={(event) => setSelectedRouteNumber(event.target.value)}
-                  disabled={isSharing}
-                  className="rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-4 text-base text-white outline-none ring-0 transition focus:border-tide/60"
-                >
-                  <option value="">Choose a route</option>
-                  {routes.map((route) => (
-                    <option key={route._id} value={route.routeNumber}>
-                      {route.routeNumber}: {route.origin} to {route.destination}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={startTrip}
-                  disabled={isSharing || buses.length === 0}
-                  className="rounded-2xl bg-moss px-5 py-4 text-base font-semibold text-slate-950 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  Start Trip
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stopTrip()}
-                  disabled={!isSharing}
-                  className="rounded-2xl bg-rose-500 px-5 py-4 text-base font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  Stop Trip
-                </button>
+        {/* Main Cockpit Grid */}
+        <section className="grid gap-6 lg:grid-cols-12">
+          {/* Left Column: Assignment & Trip Stream Controls */}
+          <div className="surface-card flex flex-col justify-between p-6 lg:col-span-5">
+            <div>
+              <div className="flex items-center gap-3 border-b border-white/10 pb-4">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-tide/15 text-tide">
+                  <BusIcon className="h-5 w-5" />
+                </span>
+                <div>
+                  <h2 className="font-display text-lg font-bold text-white">
+                    Vehicle &amp; Route Setup
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Bind your shift to an active bus and route corridor
+                  </p>
+                </div>
               </div>
 
+              <div className="mt-5 grid gap-4">
+                <label className="grid gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  <span>Operator ID</span>
+                  <input
+                    value={driverId}
+                    onChange={(event) => setDriverId(event.target.value)}
+                    disabled={isSharing}
+                    placeholder="DRIVER_001"
+                    className="input-field disabled:opacity-60"
+                  />
+                </label>
+
+                <label className="grid gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  <span>Assigned Bus</span>
+                  <select
+                    value={selectedBusNumber}
+                    onChange={(event) => {
+                      const nextBus = buses.find((bus) => bus.busNumber === event.target.value);
+                      setSelectedBusNumber(event.target.value);
+                      setSelectedRouteNumber(
+                        nextBus?.route?.routeNumber || nextBus?.routeId || selectedRouteNumber
+                      );
+                    }}
+                    disabled={isSharing}
+                    className="input-field disabled:opacity-60"
+                  >
+                    <option value="">Choose a bus</option>
+                    {buses.map((bus) => (
+                      <option key={bus._id} value={bus.busNumber}>
+                        {bus.busNumber} {bus.routeId ? `(${bus.routeId})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="grid gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  <span>Assigned Route Corridor</span>
+                  <select
+                    value={selectedRouteNumber}
+                    onChange={(event) => setSelectedRouteNumber(event.target.value)}
+                    disabled={isSharing}
+                    className="input-field disabled:opacity-60"
+                  >
+                    <option value="">Choose a route</option>
+                    {routes.map((route) => (
+                      <option key={route._id} value={route.routeNumber}>
+                        {route.routeNumber}: {route.origin} → {route.destination}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div className="mt-6 grid gap-3 border-t border-white/10 pt-5 sm:grid-cols-2">
               <button
                 type="button"
-                onClick={() => {
-                  loadBuses();
-                  loadRoutes();
-                }}
-                className="w-fit rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/10"
+                onClick={startTrip}
+                disabled={isSharing || buses.length === 0}
+                className="btn-primary-moss py-4 text-base"
               >
-                Refresh data
+                <RadarIcon className="h-5 w-5" />
+                <span>Start Trip</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => stopTrip()}
+                disabled={!isSharing}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-500 px-5 py-4 text-base font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span>Stop Trip</span>
               </button>
             </div>
           </div>
 
-          <div className="grid gap-6">
-            <div className="glass-panel rounded-[2rem] p-6 sm:p-8">
-              <p className="text-sm uppercase tracking-[0.3em] text-ember">
-                Share Status
-              </p>
-              <h2 className="mt-3 font-display text-2xl text-white">
-                {status}
-              </h2>
-              <p className="mt-3 max-w-lg text-slate-300">
-                Keep this page open on the driver device. GPS updates are linked
-                to the selected route so passengers see stop progress and ETA.
-              </p>
-
-              {error ? (
-                <div className="mt-5 rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">
-                  {error}
+          {/* Right Column: Live Driving Telemetry & Seat Occupancy Controller */}
+          <div className="grid gap-6 lg:col-span-7">
+            {/* Speed & Target Stop Check-In Card */}
+            <div className="surface-card p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <RouteIcon className="h-5 w-5 text-tide" />
+                  <h2 className="font-display text-lg font-bold text-white">
+                    Live Driving HUD &amp; Stop Check-In
+                  </h2>
                 </div>
-              ) : null}
-            </div>
+                <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold text-slate-300">
+                  {progressPercent}% route completed
+                </span>
+              </div>
 
-            <div className="glass-panel rounded-[2rem] p-6 sm:p-8">
-              <p className="text-sm uppercase tracking-[0.3em] text-tide">
-                Route Accuracy
-              </p>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-                  <p className="text-xs uppercase tracking-[0.22em] text-slate-400">
-                    Current speed
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                {/* Speedometer Gauge Card */}
+                <div className="rounded-2xl border border-white/10 bg-slate-900/75 p-4">
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <span className="font-semibold uppercase tracking-wider">Cruising Speed</span>
+                    <RadarIcon className="h-4 w-4 text-moss" />
+                  </div>
+                  <p className="mt-2 font-display text-3xl font-bold text-white">
+                    {Number.isFinite(speedKmph) ? (
+                      <>
+                        {speedKmph.toFixed(1)}{' '}
+                        <span className="text-sm font-normal text-slate-400">km/h</span>
+                      </>
+                    ) : (
+                      <span className="text-lg text-slate-400">Awaiting GPS</span>
+                    )}
                   </p>
-                  <p className="mt-2 font-semibold text-white">
-                    {Number.isFinite(speedKmph) ? `${speedKmph.toFixed(1)} km/h` : 'Waiting for GPS'}
-                  </p>
+                  <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-moss to-tide transition-all"
+                      style={{
+                        width: `${Math.min(100, Number.isFinite(speedKmph) ? (speedKmph / 80) * 100 : 8)}%`
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-                  <p className="text-xs uppercase tracking-[0.22em] text-slate-400">
-                    Next stop
+
+                {/* Target Stop Card */}
+                <div className="rounded-2xl border border-tide/30 bg-tide/10 p-4">
+                  <div className="flex items-center justify-between text-xs text-tide">
+                    <span className="font-semibold uppercase tracking-wider">Next Target Stop</span>
+                    <MapPinIcon className="h-4 w-4" />
+                  </div>
+                  <p className="mt-2 truncate font-display text-2xl font-bold text-white">
+                    {nextStop ? stopLabel(nextStop) : 'No route selected'}
                   </p>
-                  <p className="mt-2 font-semibold text-white">
-                    {nextStop ? stopLabel(nextStop) : 'Route not selected'}
+                  <p className="mt-1 text-xs text-slate-300">
+                    {routeStops.length > 0
+                      ? `Stop ${nextStopIndex + 1} of ${routeStops.length}`
+                      : 'Select a route with stops'}
                   </p>
                 </div>
               </div>
@@ -586,158 +812,191 @@ export default function DriverPage() {
                 type="button"
                 onClick={manualCheckIn}
                 disabled={!isSharing || !nextStop}
-                className="mt-4 w-full rounded-2xl bg-tide px-5 py-4 text-base font-semibold text-slate-950 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+                className="btn-primary-tide mt-4 w-full py-4 text-base"
               >
-                Manual Check-in
+                <CheckCircleIcon className="h-5 w-5" />
+                <span>
+                  {nextStop
+                    ? `Confirm Arrival at ${stopLabel(nextStop)}`
+                    : 'Manual Stop Check-In'}
+                </span>
               </button>
+            </div>
 
-              <div className="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Interactive Seat Counter Card */}
+            <div className="surface-card p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <SeatIcon className="h-5 w-5 text-ember" />
                   <div>
-                    <p className="text-xs uppercase tracking-[0.22em] text-slate-400">
-                      Seat Management
+                    <h2 className="font-display text-lg font-bold text-white">
+                      Live Passenger Occupancy
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Tap +1 / -1 as passengers board or alight
                     </p>
-                    <p className="mt-2 font-semibold text-white">
-                      {seats.occupiedSeats}/{seats.totalSeats} occupied
-                    </p>
-                    <p className="mt-1 text-sm text-slate-400">
-                      {seats.seatsAvailable} available · {seats.seatStatus}
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => updateSeats(-1)}
-                      disabled={!isSharing || seats.occupiedSeats <= 0}
-                      className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 font-semibold text-white disabled:opacity-50"
-                    >
-                      -1
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateSeats(1)}
-                      disabled={!isSharing || seats.occupiedSeats >= seats.totalSeats}
-                      className="rounded-xl bg-moss px-4 py-3 font-semibold text-slate-950 disabled:opacity-50"
-                    >
-                      +1
-                    </button>
                   </div>
                 </div>
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                    seats.seatStatus === 'Full'
+                      ? 'bg-rose-500/15 text-rose-200'
+                      : 'bg-moss/15 text-emerald-200'
+                  }`}
+                >
+                  {seats.seatsAvailable} seats available · {seats.seatStatus}
+                </span>
+              </div>
+
+              <div className="mt-5 grid items-center gap-4 sm:grid-cols-[1fr_auto]">
+                <SeatOccupancyBar
+                  occupied={seats.occupiedSeats}
+                  total={seats.totalSeats}
+                />
+
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => updateSeats(0, 'value')}
-                    disabled={!isSharing}
-                    className="rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-slate-200 disabled:opacity-50"
+                    onClick={() => updateSeats(-1)}
+                    disabled={!isSharing || seats.occupiedSeats <= 0}
+                    className="grid h-12 w-16 place-items-center rounded-xl border border-white/15 bg-white/10 font-display text-lg font-bold text-white transition hover:bg-white/20 disabled:opacity-40"
+                    aria-label="Decrease occupied seats by 1"
                   >
-                    Mark Empty
+                    -1
                   </button>
                   <button
                     type="button"
-                    onClick={() => updateSeats(seats.totalSeats, 'value')}
-                    disabled={!isSharing}
-                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-4 py-2 text-sm text-rose-100 disabled:opacity-50"
+                    onClick={() => updateSeats(1)}
+                    disabled={!isSharing || seats.occupiedSeats >= seats.totalSeats}
+                    className="grid h-12 w-16 place-items-center rounded-xl bg-moss font-display text-lg font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-40"
+                    aria-label="Increase occupied seats by 1"
                   >
-                    Mark Full
+                    +1
                   </button>
                 </div>
               </div>
 
-              {lastLocation ? (
-                <div className="mt-4 space-y-3 text-slate-200">
-                  <p>
-                    <span className="text-slate-400">Bus:</span>{' '}
-                    {lastLocation.busNumber}
-                  </p>
-                  <p>
-                    <span className="text-slate-400">Latitude:</span>{' '}
-                    {lastLocation.latitude.toFixed(6)}
-                  </p>
-                  <p>
-                    <span className="text-slate-400">Longitude:</span>{' '}
-                    {lastLocation.longitude.toFixed(6)}
-                  </p>
-                  <p>
-                    <span className="text-slate-400">Last sent:</span>{' '}
-                    {lastTimestampRef.current}
-                  </p>
-                </div>
-              ) : (
-                <p className="mt-4 text-slate-400">
-                  No coordinates sent yet. Start the trip to begin live sharing.
-                </p>
-              )}
+              <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/10 pt-4">
+                <button
+                  type="button"
+                  onClick={() => updateSeats(0, 'value')}
+                  disabled={!isSharing}
+                  className="btn-secondary py-2 text-xs"
+                >
+                  Reset Empty (0/{seats.totalSeats})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateSeats(seats.totalSeats, 'value')}
+                  disabled={!isSharing}
+                  className="inline-flex items-center justify-center rounded-xl border border-rose-400/30 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-100 transition hover:bg-rose-500/20 disabled:opacity-40"
+                >
+                  Mark Full ({seats.totalSeats}/{seats.totalSeats})
+                </button>
+              </div>
             </div>
           </div>
         </section>
 
-        <section className="glass-panel rounded-[2rem] p-6 sm:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Bottom Stop-by-Stop Corridor Progression */}
+        <section className="surface-card p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
             <div>
-              <p className="text-sm uppercase tracking-[0.3em] text-moss">
-                Route Line
+              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-moss">
+                Corridor Line
               </p>
-              <h2 className="mt-3 font-display text-2xl text-white">
-                Stop-by-stop progress
+              <h2 className="mt-1 font-display text-xl font-bold text-white">
+                Stop-by-stop route progression
               </h2>
             </div>
-            <span className="rounded-full border border-white/10 bg-black/20 px-3 py-2 text-xs text-slate-300">
+            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold text-slate-300">
               {routeStops.length} stops
             </span>
           </div>
 
           {routeStops.length ? (
-            <div className="relative mt-6 pl-12">
-              <div className="absolute left-[1.55rem] top-2 h-[calc(100%-1rem)] w-1 rounded-full bg-white/10" />
+            <div className="custom-scrollbar relative mt-6 max-h-96 overflow-y-auto pl-11 pr-2">
+              <div className="absolute left-[1.35rem] top-3 h-[calc(100%-1.5rem)] w-1 rounded-full bg-white/10" />
               <div
-                className="absolute left-[1.55rem] top-2 w-1 rounded-full bg-moss transition-all"
-                style={{ height: `calc(${progressPercent}% - 0.5rem)` }}
+                className="absolute left-[1.35rem] top-3 w-1 rounded-full bg-gradient-to-b from-moss to-tide transition-all duration-500"
+                style={{ height: `calc(${progressPercent}% - 0.75rem)` }}
               />
+
               {routeStops.map((stop, index) => {
                 const passed = isStopPassed(index, selectedBus);
                 const isNextStop = index === nextStopIndex;
-                const estimatedText = isNextStop && eta?.etaMinutes !== undefined
-                  ? `${eta.etaMinutes} min`
-                  : passed
-                    ? 'Passed'
-                    : 'Pending';
+                const label = stopLabel(stop);
+                const estimatedText =
+                  isNextStop && eta?.etaMinutes !== undefined
+                    ? `${eta.etaMinutes} min`
+                    : passed
+                      ? 'Completed'
+                      : 'Upcoming';
 
                 return (
-                  <div key={stop._id || `${stopLabel(stop)}-${index}`} className="relative pb-6 last:pb-0">
+                  <div key={stop._id || `${label}-${index}`} className="relative pb-4 last:pb-0">
                     <span
-                      className={`absolute -left-[2.05rem] top-0 grid h-7 w-7 place-items-center rounded-full border text-[10px] font-bold ${
+                      className={`absolute -left-[2.1rem] top-2.5 grid h-7 w-7 place-items-center rounded-full border text-[10px] font-bold ${
                         isNextStop
-                          ? 'border-tide bg-tide text-slate-950'
+                          ? 'border-tide bg-tide text-slate-950 shadow-glow'
                           : passed
-                            ? 'border-moss bg-moss text-slate-950'
-                            : 'border-white/15 bg-slate-900 text-slate-300'
+                            ? 'border-moss/60 bg-moss/20 text-moss'
+                            : 'border-white/15 bg-slate-900 text-slate-400'
                       }`}
                     >
-                      {isNextStop ? 'BUS' : index + 1}
+                      {isNextStop ? (
+                        <BusIcon className="h-3.5 w-3.5" />
+                      ) : passed ? (
+                        <CheckCircleIcon className="h-3.5 w-3.5" />
+                      ) : (
+                        index + 1
+                      )}
                     </span>
-                    <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="font-semibold text-white">{stopLabel(stop)}</p>
-                        <span className="text-xs text-slate-400">
-                          {passed ? 'Passed' : isNextStop ? 'Arriving next' : 'Upcoming'}
-                        </span>
+
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 ${
+                        isNextStop
+                          ? 'border-tide/50 bg-tide/10'
+                          : passed
+                            ? 'border-white/5 bg-white/[0.02] opacity-75'
+                            : 'border-white/10 bg-slate-900/60'
+                      }`}
+                    >
+                      <div>
+                        <p className="text-sm font-semibold text-white">{label}</p>
+                        <p className="text-xs text-slate-400">
+                          {isNextStop
+                            ? `Active target · ${eta?.status || 'En route'}`
+                            : passed
+                              ? 'Departed stop'
+                              : 'Scheduled stop'}
+                        </p>
                       </div>
-                      <div className="mt-3 grid gap-2 text-xs text-slate-400 sm:grid-cols-2">
-                        <span>ETA: {estimatedText}</span>
-                        <span>Status: {isNextStop ? eta?.status || 'Waiting' : passed ? 'Done' : 'Not reached'}</span>
-                      </div>
+
+                      <span
+                        className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                          isNextStop
+                            ? 'bg-tide text-slate-950'
+                            : passed
+                              ? 'bg-moss/15 text-emerald-200'
+                              : 'bg-white/5 text-slate-400'
+                        }`}
+                      >
+                        {estimatedText}
+                      </span>
                     </div>
                   </div>
                 );
               })}
             </div>
           ) : (
-            <p className="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-400">
-              Select a route with stops to see the straight route line.
+            <p className="mt-4 rounded-xl border border-dashed border-white/10 bg-black/20 p-6 text-center text-sm text-slate-400">
+              Select a route with stops to view the live corridor progression line.
             </p>
           )}
         </section>
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }
