@@ -1,7 +1,8 @@
-const CACHE_NAME = 'apnibus-shell-v1';
+const CACHE_NAME = 'apnibus-shell-v2';
 const APP_SHELL = [
   '/',
-  '/manifest.webmanifest'
+  '/manifest.webmanifest',
+  '/images/bus.png'
 ];
 
 self.addEventListener('install', (event) => {

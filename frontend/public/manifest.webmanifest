@@ -1,11 +1,15 @@
 {
-  "name": "ApniBus Transport Management",
+  "id": "/",
+  "name": "ApniBus — Live Bus Tracker",
   "short_name": "ApniBus",
-  "description": "Realtime bus tracking, route status, seat availability, and fleet management.",
-  "start_url": "/",
+  "description": "Real-time bus tracking, live ETA, seat availability, and fleet operations.",
+  "start_url": "/passenger",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#07110f",
-  "theme_color": "#07110f",
+  "orientation": "portrait-primary",
+  "background_color": "#0b0b0e",
+  "theme_color": "#0b0b0e",
+  "categories": ["travel", "navigation", "utilities"],
   "icons": [
     {
       "src": "/images/bus.png",
@@ -18,6 +22,26 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Track Bus (Passenger)",
+      "short_name": "Track Bus",
+      "url": "/passenger",
+      "icons": [{ "src": "/images/bus.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Driver Cockpit",
+      "short_name": "Driver",
+      "url": "/driver",
+      "icons": [{ "src": "/images/bus.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Authority Command",
+      "short_name": "Authority",
+      "url": "/authority",
+      "icons": [{ "src": "/images/bus.png", "sizes": "192x192" }]
     }
   ]
 }

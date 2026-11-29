@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from '../lib/router';
 import { LiveDot, RadarIcon, ShieldIcon, SteeringIcon } from './UiIcons';
+import InstallAppButton from './InstallAppButton';
 
 const navLinks = [
   { to: '/passenger', label: 'Passenger', icon: RadarIcon, accent: 'text-tide' },
@@ -246,6 +247,7 @@ export default function AppNavbar({
           </nav>
 
           <div className="flex flex-wrap items-center gap-2">
+            <InstallAppButton />
             {connectionState ? (
               <LiveDot
                 state={connectionState}
