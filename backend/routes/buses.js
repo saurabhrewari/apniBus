@@ -53,6 +53,7 @@ const AUTHORITY_MUTABLE_FIELDS = [
     'totalSeats',
     'occupiedSeats',
     'assignedDriverId',
+    'gpsDeviceId',
     'averageSpeedKmph',
     'currentStopIndex',
     'isJourneyActive',
@@ -91,7 +92,8 @@ router.post('/', requireAuth(['authority']), async (req, res) => {
             totalSeats,
             model,
             busType,
-            assignedDriverId
+            assignedDriverId,
+            gpsDeviceId
         } = req.body;
 
         if (!busNumber) {
@@ -123,7 +125,8 @@ router.post('/', requireAuth(['authority']), async (req, res) => {
             occupiedSeats: seatPayload.occupiedSeats ?? 0,
             model: model ? String(model).trim() : undefined,
             busType: busType ? String(busType).trim() : 'Standard',
-            assignedDriverId: assignedDriverId ? String(assignedDriverId).trim() : undefined
+            assignedDriverId: assignedDriverId ? String(assignedDriverId).trim() : undefined,
+            gpsDeviceId: gpsDeviceId ? String(gpsDeviceId).trim() : undefined
         });
 
         await recordAudit({

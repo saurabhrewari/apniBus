@@ -8,9 +8,6 @@ const path = require('path');
 const http = require('http');
 const socketio = require('socket.io');
 const Bus = require('./models/Bus');
-const LocationHistory = require('./models/LocationHistory');
-const Route = require('./models/Route');
-const Schedule = require('./models/Schedule');
 const Trip = require('./models/Trip');
 const {
     createRateLimiter,
@@ -19,116 +16,20 @@ const {
     requestLogger,
     securityHeaders
 } = require('./middleware/ops');
-const { validateCoordinates } = require('./middleware/validate');
-const { calculateEtaForBus, serializeStop } = require('./utils/tracking');
+const { serializeStop } = require('./utils/tracking');
 const { recordAudit } = require('./utils/audit');
 const { verifyToken } = require('./utils/token');
 const { ensureBootstrapData } = require('./utils/bootstrap');
-
-function hasEta(value) {
-    return value && Number.isFinite(Number(value.etaMinutes));
-}
-
-function getRouteRoom(bus) {
-    const routeKey = bus?.route?.routeNumber || bus?.routeId || bus?.routeNumber;
-    return routeKey ? `route:${routeKey}` : null;
-}
+const {
+    OVERSPEED_LIMIT_KMPH,
+    emitBusPayload,
+    getSeatSummary,
+    hasEta,
+    processTelemetryPoint
+} = require('./utils/telemetryProcessor');
 
 function getStopName(stop) {
     return stop?.stopName || stop?.name || 'Stop';
-}
-
-function getSeatSummary(bus) {
-    const totalSeats = Number(bus.totalSeats) || 0;
-    const occupiedSeats = Math.min(Math.max(Number(bus.occupiedSeats) || 0, 0), totalSeats);
-    const seatsAvailable = Math.max(totalSeats - occupiedSeats, 0);
-
-    return {
-        totalSeats,
-        occupiedSeats,
-        seatsAvailable,
-        seatStatus: seatsAvailable > 0 ? 'Available' : 'Full'
-    };
-}
-
-function emitBusPayload(io, bus, payload) {
-    const routeRoom = getRouteRoom(bus);
-    if (routeRoom) {
-        io.to(routeRoom).emit('route-location', payload);
-        io.to(routeRoom).emit('bus-state', payload);
-    }
-
-    io.emit('broadcast-location', payload);
-    io.emit('update-location', payload);
-    io.emit('fleet-state', payload);
-}
-
-function createTripCode(busNumber) {
-    const cleanBusNumber = String(busNumber || 'BUS').replace(/[^a-z0-9]/gi, '').toUpperCase();
-    return `${cleanBusNumber}-${Date.now().toString(36).toUpperCase()}`;
-}
-
-async function getOrStartTrip({ bus, route, routeNumber, driverId, location, speedKmph }) {
-    const query = {
-        bus: bus._id,
-        status: 'running'
-    };
-
-    let trip = await Trip.findOne(query).sort({ startedAt: -1 });
-    const capturedAt = new Date();
-
-    if (!trip) {
-        trip = await Trip.create({
-            tripCode: createTripCode(bus.busNumber),
-            bus: bus._id,
-            busNumber: bus.busNumber,
-            route: route?._id || bus.route?._id || bus.route,
-            routeNumber: routeNumber || route?.routeNumber || bus.routeId,
-            driverId,
-            status: 'running',
-            startedAt: capturedAt,
-            lastSeenAt: capturedAt,
-            lastLocation: {
-                ...location,
-                speedKmph,
-                capturedAt
-            },
-            lastStopIndex: bus.currentStopIndex || 0,
-            locationUpdateCount: 1
-        });
-        return trip;
-    }
-
-    trip.route = route?._id || trip.route || bus.route?._id || bus.route;
-    trip.routeNumber = routeNumber || trip.routeNumber || route?.routeNumber || bus.routeId;
-    trip.driverId = driverId || trip.driverId;
-    trip.lastSeenAt = capturedAt;
-    trip.lastLocation = {
-        ...location,
-        speedKmph,
-        capturedAt
-    };
-    trip.lastStopIndex = bus.currentStopIndex || trip.lastStopIndex || 0;
-    trip.locationUpdateCount = Number(trip.locationUpdateCount || 0) + 1;
-    await trip.save();
-    return trip;
-}
-
-async function recordLocationHistory({ bus, trip, route, routeNumber, driverId, location, speedKmph }) {
-    try {
-        await LocationHistory.create({
-            bus: bus._id,
-            busNumber: bus.busNumber,
-            route: route?._id || bus.route?._id || bus.route,
-            routeNumber: routeNumber || route?.routeNumber || bus.routeId,
-            driverId,
-            trip: trip?._id,
-            location,
-            speedKmph: Number.isFinite(Number(speedKmph)) ? Number(speedKmph) : undefined
-        });
-    } catch (error) {
-        console.error('Location history write failed:', error.message);
-    }
 }
 
 const app = express();
@@ -181,6 +82,9 @@ io.use((socket, next) => {
     return next();
 });
 
+app.set('io', io);
+app.set('trust proxy', 1);
+
 // ============== MIDDLEWARE ==============
 app.use(securityHeaders);
 app.use(requestLogger);
@@ -206,6 +110,9 @@ app.get('/api/health', (_req, res) => {
         version: process.env.RENDER_GIT_COMMIT || process.env.APP_VERSION || 'development',
         mongoState: mongoose.connection.readyState,
         mongoStatus: mongoStates[mongoose.connection.readyState] || 'unknown',
+        activeSockets: io.engine?.clientsCount || 0,
+        memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+        overspeedLimitKmph: OVERSPEED_LIMIT_KMPH,
         uptimeSeconds: Math.round(process.uptime()),
         timestamp: new Date().toISOString()
     });
@@ -219,6 +126,7 @@ app.use('/api/buses', require('./routes/buses'));
 app.use('/api/search', require('./routes/search'));
 app.use('/api/analytics', require('./routes/analytics'));
 app.use('/api/operations', require('./routes/operations'));
+app.use('/api/telemetry', require('./routes/telemetry'));
 
 // ============== SERVE FRONTEND STATIC FILES (THE FINAL FIX) ==============
 // This is the most important part. It correctly serves your main files
@@ -239,7 +147,11 @@ app.use(errorHandler);
 
 
 // ============== DATABASE CONNECTION ==============
-mongoose.connect(process.env.MONGO_URI)
+mongoose.connect(process.env.MONGO_URI, {
+    maxPoolSize: 20,
+    serverSelectionTimeoutMS: 10000,
+    socketTimeoutMS: 45000
+})
     .then(async () => {
         console.log("MongoDB connected successfully!");
         await ensureBootstrapData();
@@ -336,166 +248,52 @@ io.on("connection", function (socket) {
 
     async function handleLocationUpdate(data = {}) {
         try {
-            const { busId, busNumber, routeNumber, latitude, longitude, speedKmph, driverId } = data;
-            const parsedLatitude = Number(latitude);
-            const parsedLongitude = Number(longitude);
-
-            if ((!busId && !busNumber) || !validateCoordinates(parsedLatitude, parsedLongitude)) {
-                socket.emit('location-error', {
-                    msg: 'busId or busNumber with valid latitude and longitude is required'
-                });
-                return;
-            }
-
-            const query = busId ? { _id: busId } : { busNumber };
-            const existingBus = await Bus.findOne(query)
-                .populate('stops')
-                .populate({
-                    path: 'route',
-                    populate: { path: 'stops' }
-                });
-
-            if (!existingBus) {
-                socket.emit('location-error', { msg: 'Bus not found' });
-                return;
-            }
-
-            if (!canMutateBus(existingBus)) {
-                return;
-            }
-
-            const route = routeNumber ? await Route.findOne({ routeNumber }) : null;
-            const locationSet = {
-                currentLocation: {
-                    latitude: parsedLatitude,
-                    longitude: parsedLongitude
-                },
-                liveStatus: 'online',
-                isJourneyActive: true,
-                lastActiveAt: new Date()
-            };
-
-            if (Number.isFinite(Number(speedKmph)) && Number(speedKmph) > 0) {
-                locationSet.averageSpeedKmph = Math.max(Number(speedKmph), 5);
-            }
-
-            if (route) {
-                locationSet.route = route._id;
-                locationSet.routeId = route.routeNumber;
-                locationSet.stops = route.stops;
-            }
-
-            let updatedBus = await Bus.findOneAndUpdate(
-                query,
-                {
-                    $set: locationSet
-                },
-                {
-                    new: true,
-                    runValidators: true
-                }
-            )
-                .populate('stops')
-                .populate({
-                    path: 'route',
-                    populate: { path: 'stops' }
-                });
-
-            if (!updatedBus) {
-                socket.emit('location-error', { msg: 'Bus not found' });
-                return;
-            }
-
-            const currentLocation = {
-                latitude: parsedLatitude,
-                longitude: parsedLongitude
-            };
-            const trip = await getOrStartTrip({
-                bus: updatedBus,
-                route: updatedBus.route || route,
-                routeNumber,
-                driverId,
-                location: currentLocation,
-                speedKmph: Number(speedKmph)
-            });
-            await recordLocationHistory({
-                bus: updatedBus,
-                trip,
-                route: updatedBus.route || route,
-                routeNumber,
-                driverId,
-                location: currentLocation,
-                speedKmph: Number(speedKmph)
+            const result = await processTelemetryPoint({
+                io,
+                data,
+                authorizeBus: canMutateBus,
+                deviceSource: 'driver-app',
+                broadcast: true
             });
 
-            const routeStops = updatedBus.route?.stops?.length ? updatedBus.route.stops : updatedBus.stops;
-            const schedules = await Schedule.find({ busId: updatedBus._id })
-                .sort({ stopSequence: 1 })
-                .lean();
-            const eta = calculateEtaForBus(
-                { ...updatedBus.toObject(), stops: routeStops },
-                schedules,
-                updatedBus.currentLocation
-            );
-
-            if (eta) {
-                updatedBus = await Bus.findByIdAndUpdate(
-                    updatedBus._id,
-                    {
-                        $set: {
-                            currentStopIndex: eta.nextStopIndex,
-                            lastEta: {
-                                nextStopId: eta.nextStopId,
-                                nextStopName: eta.nextStopName,
-                                distanceKm: eta.distanceKm,
-                                etaMinutes: eta.etaMinutes,
-                                status: eta.status,
-                                delayMinutes: eta.delayMinutes,
-                                calculatedAt: eta.calculatedAt
-                            }
-                        }
-                    },
-                    { new: true }
-                )
-                    .populate('stops')
-                    .populate({
-                        path: 'route',
-                        populate: { path: 'stops' }
-                    });
+            if (!result.ok && !result.filtered) {
+                socket.emit('location-error', { msg: result.error });
             }
-
-            const currentRouteStops = updatedBus.route?.stops?.length ? updatedBus.route.stops : updatedBus.stops;
-            const seatSummary = getSeatSummary(updatedBus);
-
-            const locationPayload = {
-                busId: updatedBus._id,
-                busNumber: updatedBus.busNumber,
-                tripId: trip?._id,
-                tripCode: trip?.tripCode,
-                routeId: updatedBus.routeId,
-                routeNumber: updatedBus.route?.routeNumber || updatedBus.routeId,
-                routeName: updatedBus.route?.routeName,
-                origin: updatedBus.route?.origin,
-                destination: updatedBus.route?.destination,
-                stops: currentRouteStops.map(serializeStop),
-                currentStopIndex: updatedBus.currentStopIndex,
-                currentLocation: updatedBus.currentLocation,
-                seatsAvailable: seatSummary.seatsAvailable,
-                occupiedSeats: seatSummary.occupiedSeats,
-                totalSeats: seatSummary.totalSeats,
-                seatStatus: seatSummary.seatStatus,
-                liveStatus: updatedBus.liveStatus,
-                isJourneyActive: updatedBus.isJourneyActive,
-                isActive: updatedBus.isActive,
-                lastActiveAt: updatedBus.lastActiveAt,
-                eta: hasEta(eta) ? eta : hasEta(updatedBus.lastEta) ? updatedBus.lastEta : null,
-                updatedAt: updatedBus.updatedAt
-            };
-
-            emitBusPayload(io, updatedBus, locationPayload);
         } catch (error) {
             console.error('Socket location update error:', error.message);
             socket.emit('location-error', { msg: 'Unable to update bus location' });
+        }
+    }
+
+    async function handleBatchLocations(data = {}) {
+        try {
+            const points = Array.isArray(data?.points) ? data.points.slice(0, 100) : [];
+            if (points.length === 0) {
+                return;
+            }
+
+            const ordered = [...points].sort(
+                (a, b) => new Date(a.capturedAt || 0).getTime() - new Date(b.capturedAt || 0).getTime()
+            );
+
+            let synced = 0;
+            for (let index = 0; index < ordered.length; index += 1) {
+                const result = await processTelemetryPoint({
+                    io,
+                    data: ordered[index],
+                    authorizeBus: canMutateBus,
+                    deviceSource: 'batch-sync',
+                    broadcast: index === ordered.length - 1
+                });
+                if (result.ok) {
+                    synced += 1;
+                }
+            }
+
+            socket.emit('batch-synced', { synced, total: ordered.length });
+        } catch (error) {
+            console.error('Socket batch sync error:', error.message);
+            socket.emit('location-error', { msg: 'Unable to sync buffered locations' });
         }
     }
 
@@ -722,6 +520,7 @@ io.on("connection", function (socket) {
 
     socket.on('receive-location', handleLocationUpdate);
     socket.on('send-location', handleLocationUpdate);
+    socket.on('batch-locations', handleBatchLocations);
     socket.on('manual-check-in', handleManualCheckIn);
     socket.on('seat-update', handleSeatUpdate);
     socket.on('stop-trip', async (data = {}) => {

@@ -3,6 +3,15 @@ import { Link } from '../lib/router';
 import { io } from 'socket.io-client';
 import api, { AUTH_TOKEN_KEY, clearAuthToken, getAuthToken } from '../lib/api';
 import { getSeatSummary, mergeLiveBus, normalizeBus, stopLabel } from '../lib/bus';
+import {
+  acquireScreenWakeLock,
+  clearOfflineQueue,
+  enqueueOfflinePoint,
+  readBatteryPercent,
+  readOfflineQueue,
+  releaseScreenWakeLock,
+  shouldTransmitFix
+} from '../lib/telemetry';
 import { SOCKET_URL } from '../config';
 import AppNavbar from '../components/AppNavbar';
 import { SpeedGaugeArc } from '../components/LuxuryVisuals';
@@ -39,6 +48,10 @@ function getProgressPercent(bus, stopCount) {
 export default function DriverPage() {
   const socketRef = useRef(null);
   const watchIdRef = useRef(null);
+  const wakeLockRef = useRef(null);
+  const lastSentPointRef = useRef(null);
+  const lastSentAtRef = useRef(0);
+  const batteryPercentRef = useRef(null);
   const lastTimestampRef = useRef('');
 
   const [buses, setBuses] = useState([]);
@@ -117,11 +130,65 @@ export default function DriverPage() {
       });
   }, []);
 
+  // Re-acquire Screen Wake Lock if driver unlocks screen / returns to tab during active shift
+  useEffect(() => {
+    if (!isSharing) {
+      return undefined;
+    }
+
+    async function handleVisibilityChange() {
+      if (document.visibilityState === 'visible' && isSharing) {
+        wakeLockRef.current = await acquireScreenWakeLock();
+      }
+    }
+
+    async function handleNetworkOnline() {
+      const queued = readOfflineQueue();
+      if (queued.length === 0) {
+        return;
+      }
+
+      if (socketRef.current?.connected) {
+        socketRef.current.emit('batch-locations', { points: queued });
+        clearOfflineQueue();
+        setStatus(`Synced ${queued.length} buffered GPS fixes.`);
+      } else {
+        try {
+          await api.post('/api/telemetry/batch', { points: queued });
+          clearOfflineQueue();
+          setStatus(`Synced ${queued.length} buffered GPS fixes.`);
+        } catch {
+          // Will retry on next reconnect
+        }
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleNetworkOnline);
+    readBatteryPercent().then((level) => {
+      batteryPercentRef.current = level;
+    });
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleNetworkOnline);
+    };
+  }, [isSharing]);
+
   useEffect(() => {
     return () => {
       stopTrip(true);
     };
   }, []);
+
+  function flushOfflineQueueOverSocket(socket) {
+    const queued = readOfflineQueue();
+    if (queued.length > 0 && socket?.connected) {
+      socket.emit('batch-locations', { points: queued });
+      clearOfflineQueue();
+      setStatus(`Reconnected · synced ${queued.length} buffered GPS fixes.`);
+    }
+  }
 
   function ensureSocket() {
     if (socketRef.current) {
@@ -146,6 +213,13 @@ export default function DriverPage() {
     socket.on('connect', () => {
       setConnectionState('online');
       setError('');
+      flushOfflineQueueOverSocket(socket);
+    });
+
+    socket.on('batch-synced', (payload) => {
+      if (payload?.synced > 0) {
+        setStatus(`Live GPS active · ${payload.synced} offline points recovered.`);
+      }
     });
 
     socket.on('disconnect', () => {
@@ -219,6 +293,11 @@ export default function DriverPage() {
       watchIdRef.current = null;
     }
 
+    releaseScreenWakeLock(wakeLockRef.current);
+    wakeLockRef.current = null;
+    lastSentPointRef.current = null;
+    lastSentAtRef.current = 0;
+
     if (socketRef.current) {
       socketRef.current.disconnect();
       socketRef.current = null;
@@ -262,26 +341,58 @@ export default function DriverPage() {
     setStatus('Acquiring GPS satellite lock...');
     setIsSharing(true);
 
+    acquireScreenWakeLock().then((sentinel) => {
+      wakeLockRef.current = sentinel;
+    });
+    readBatteryPercent().then((level) => {
+      batteryPercentRef.current = level;
+    });
+
     const socket = ensureSocket();
 
     watchIdRef.current = navigator.geolocation.watchPosition(
       (position) => {
+        const nowMs = Date.now();
         const payload = {
           driverId: driverId.trim(),
           busNumber: selectedBusNumber,
           routeNumber: selectedRouteNumber,
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
+          heading: Number.isFinite(position.coords.heading) ? position.coords.heading : null,
+          accuracyMeters: Number.isFinite(position.coords.accuracy)
+            ? Math.round(position.coords.accuracy)
+            : null,
+          batteryPercent: batteryPercentRef.current,
+          capturedAt: new Date(nowMs).toISOString(),
           speedKmph: Number.isFinite(position.coords.speed)
             ? Math.max(0, position.coords.speed * 3.6)
             : null
         };
 
-        lastTimestampRef.current = new Date().toLocaleTimeString();
+        const gate = shouldTransmitFix(
+          payload,
+          lastSentPointRef.current,
+          lastSentAtRef.current,
+          nowMs
+        );
+        if (!gate.transmit) {
+          return;
+        }
+
+        lastSentPointRef.current = payload;
+        lastSentAtRef.current = nowMs;
+        lastTimestampRef.current = new Date(nowMs).toLocaleTimeString();
         setLastLocation(payload);
         setSpeedKmph(payload.speedKmph);
-        setStatus('Live GPS stream active.');
-        socket.emit('send-location', payload);
+
+        if (socket.connected && navigator.onLine !== false) {
+          setStatus('Live GPS stream active.');
+          socket.emit('send-location', payload);
+        } else {
+          const bufferedCount = enqueueOfflinePoint(payload);
+          setStatus(`Offline · buffered ${bufferedCount} GPS fix${bufferedCount === 1 ? '' : 'es'} locally.`);
+        }
       },
       (geoError) => {
         console.error(geoError);

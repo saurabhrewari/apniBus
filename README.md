@@ -595,3 +595,52 @@ If ETA is missing:
 - The bus needs a current location.
 - Stops need latitude and longitude.
 - The bus must be assigned to a route with ordered stops.
+
+## Real Vehicle, Hardware GPS & Commercial Fleet Operations
+
+ApniBus is ready for real bus and commercial vehicle deployments using either a driver smartphone or dedicated hardware GPS trackers (AIS-140, Teltonika, Concox, Traccar/OsmAnd).
+
+### 1. Driver Smartphone Reliability
+- **Screen Wake Lock**: Automatically keeps the driver device awake during active trips and re-acquires lock on tab resume.
+- **Highway Dead-Zone Offline Buffer**: Buffers up to 100 timestamped GPS fixes locally during cellular drops and auto-flushes chronologically upon reconnect (`batch-locations` / `POST /api/telemetry/batch`).
+- **GPS Noise Filter & Battery Throttling**: Filters low-accuracy cell-tower fixes (`> 150m`) and impossible jumps (`> 160 km/h`), throttling redundant stationary pings to preserve battery on long shifts.
+
+### 2. Hardware GPS / IoT Device Ingestion
+Set `TELEMETRY_API_KEY` in Render/backend `.env` and map your hardware tracker IMEI to a bus via `gpsDeviceId` (`POST /api/buses` or `PATCH /api/buses/:id`).
+
+- **JSON Hardware Webhook**:
+  ```http
+  POST /api/telemetry/ingest
+  x-api-key: YOUR_TELEMETRY_API_KEY
+  Content-Type: application/json
+
+  {
+    "deviceId": "IMEI-864501040012345",
+    "latitude": 28.205,
+    "longitude": 76.796,
+    "speedKmph": 54,
+    "heading": 78,
+    "ignitionOn": true,
+    "batteryPercent": 96
+  }
+  ```
+- **Traccar / OsmAnd Protocol**:
+  ```http
+  GET /api/telemetry/osmand?key=YOUR_TELEMETRY_API_KEY&id=HR47-1001&lat=28.205&lon=76.796&speed=28&bearing=78&batt=96
+  ```
+- **Emergency SOS Trigger**:
+  ```http
+  POST /api/telemetry/sos
+  x-api-key: YOUR_TELEMETRY_API_KEY
+  ```
+  Dispatches a real-time `fleet-sos` WebSocket alert to Authority dashboards and logs an audit entry.
+
+### 3. Commercial Billing, Safety & Utilization Reports (Authority Auth Required)
+- **Trip Accountability CSV Export** (distance, duration, max speed, overspeed alerts, SOS counts):
+  ```http
+  GET /api/operations/reports/trips.csv?fromDate=2026-11-01&toDate=2026-11-30
+  ```
+- **Fleet Utilization & Safety Analytics**:
+  ```http
+  GET /api/analytics/fleet-utilization?days=30
+  ```

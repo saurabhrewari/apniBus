@@ -189,4 +189,96 @@ router.get('/data-quality', requireAuth(['authority']), async (_req, res) => {
     }
 });
 
+router.get('/fleet-utilization', requireAuth(['authority']), async (req, res) => {
+    try {
+        const days = Math.min(Math.max(Number(req.query.days) || 30, 1), 365);
+        const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+        const [buses, trips] = await Promise.all([
+            Bus.find()
+                .select('busNumber routeId assignedDriverId gpsDeviceId odometerKm totalSeats occupiedSeats liveStatus isActive batteryPercent')
+                .lean(),
+            Trip.find({ startedAt: { $gte: since } })
+                .select('busNumber status totalDistanceKm maxSpeedKmph overspeedAlertCount sosAlertCount deviceSource')
+                .lean()
+        ]);
+
+        const tripsByBus = trips.reduce((acc, trip) => {
+            const key = trip.busNumber;
+            if (!acc[key]) {
+                acc[key] = {
+                    tripCount: 0,
+                    completedTrips: 0,
+                    periodDistanceKm: 0,
+                    maxSpeedKmph: 0,
+                    overspeedAlerts: 0,
+                    sosAlerts: 0
+                };
+            }
+            acc[key].tripCount += 1;
+            if (trip.status === 'completed') acc[key].completedTrips += 1;
+            acc[key].periodDistanceKm += Number(trip.totalDistanceKm || 0);
+            acc[key].maxSpeedKmph = Math.max(acc[key].maxSpeedKmph, Number(trip.maxSpeedKmph || 0));
+            acc[key].overspeedAlerts += Number(trip.overspeedAlertCount || 0);
+            acc[key].sosAlerts += Number(trip.sosAlertCount || 0);
+            return acc;
+        }, {});
+
+        const perBusUtilization = buses.map((bus) => {
+            const stats = tripsByBus[bus.busNumber] || {
+                tripCount: 0,
+                completedTrips: 0,
+                periodDistanceKm: 0,
+                maxSpeedKmph: 0,
+                overspeedAlerts: 0,
+                sosAlerts: 0
+            };
+            const totalSeats = Math.max(Number(bus.totalSeats) || 0, 0);
+            const occupiedSeats = Math.min(Math.max(Number(bus.occupiedSeats) || 0, 0), totalSeats);
+
+            return {
+                busNumber: bus.busNumber,
+                routeNumber: bus.routeId || null,
+                assignedDriverId: bus.assignedDriverId || null,
+                gpsDeviceId: bus.gpsDeviceId || null,
+                trackingMode: bus.gpsDeviceId ? 'hardware-gps' : 'driver-app',
+                liveStatus: bus.liveStatus || 'offline',
+                isActive: Boolean(bus.isActive),
+                batteryPercent: bus.batteryPercent ?? null,
+                odometerKm: Number(Number(bus.odometerKm || 0).toFixed(2)),
+                periodDistanceKm: Number(stats.periodDistanceKm.toFixed(2)),
+                occupancyPercent: totalSeats > 0 ? Math.round((occupiedSeats / totalSeats) * 100) : 0,
+                tripCount: stats.tripCount,
+                completedTrips: stats.completedTrips,
+                maxSpeedKmph: Number(stats.maxSpeedKmph.toFixed(1)),
+                overspeedAlerts: stats.overspeedAlerts,
+                sosAlerts: stats.sosAlerts
+            };
+        });
+
+        const totalPeriodDistanceKm = Number(
+            perBusUtilization.reduce((sum, item) => sum + item.periodDistanceKm, 0).toFixed(2)
+        );
+        const totalOdometerKm = Number(
+            perBusUtilization.reduce((sum, item) => sum + item.odometerKm, 0).toFixed(2)
+        );
+        const totalOverspeedAlerts = perBusUtilization.reduce((sum, item) => sum + item.overspeedAlerts, 0);
+        const totalSosAlerts = perBusUtilization.reduce((sum, item) => sum + item.sosAlerts, 0);
+
+        return res.json({
+            periodDays: days,
+            totalVehicles: buses.length,
+            hardwareGpsVehicles: buses.filter((bus) => Boolean(bus.gpsDeviceId)).length,
+            totalPeriodDistanceKm,
+            totalOdometerKm,
+            totalOverspeedAlerts,
+            totalSosAlerts,
+            perBusUtilization
+        });
+    } catch (err) {
+        console.error('Fleet utilization error:', err.message);
+        return sendError(res, 'Server Error');
+    }
+});
+
 module.exports = router;

@@ -67,6 +67,38 @@ const BusSchema = new mongoose.Schema({
         type: String,
         trim: true
     },
+    gpsDeviceId: {
+        type: String,
+        trim: true,
+        sparse: true,
+        index: true
+    },
+    heading: {
+        type: Number,
+        min: 0,
+        max: 360,
+        default: null
+    },
+    ignitionOn: {
+        type: Boolean,
+        default: null
+    },
+    batteryPercent: {
+        type: Number,
+        min: 0,
+        max: 100,
+        default: null
+    },
+    lastGpsAccuracyMeters: {
+        type: Number,
+        min: 0,
+        default: null
+    },
+    odometerKm: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
     averageSpeedKmph: {
         type: Number,
         default: 28,

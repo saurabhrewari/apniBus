@@ -21,20 +21,27 @@ const DEFAULT_SCHEDULES = [
 
 async function ensureBootstrapData() {
     try {
-        // 1. Ensure default Authority account exists and is unlocked with documented password
+        const allowDemoReset =
+            process.env.NODE_ENV !== 'production' ||
+            String(process.env.FORCE_DEMO_SEED || '').toLowerCase() === 'true';
+
+        // 1. Ensure default Authority account exists (never overwrite a changed production password)
         const adminEmail = 'admin@apnibus.com';
         let adminUser = await User.findOne({ email: adminEmail });
         if (!adminUser) {
-            const salt = await bcrypt.genSalt(12);
-            adminUser = await User.create({
-                name: 'Authority Admin',
-                email: adminEmail,
-                password: await bcrypt.hash('Admin12345', salt),
-                role: 'authority',
-                isActive: true
-            });
-            console.log('Bootstrapped default authority account:', adminEmail);
-        } else {
+            const hasAnyAuthority = await User.exists({ role: 'authority' });
+            if (!hasAnyAuthority || allowDemoReset) {
+                const salt = await bcrypt.genSalt(12);
+                adminUser = await User.create({
+                    name: 'Authority Admin',
+                    email: adminEmail,
+                    password: await bcrypt.hash('Admin12345', salt),
+                    role: 'authority',
+                    isActive: true
+                });
+                console.log('Bootstrapped default authority account:', adminEmail);
+            }
+        } else if (allowDemoReset) {
             const adminMatches = await bcrypt.compare('Admin12345', adminUser.password);
             if (!adminMatches || adminUser.role !== 'authority' || !adminUser.isActive || adminUser.lockedUntil) {
                 const salt = await bcrypt.genSalt(12);
@@ -48,23 +55,26 @@ async function ensureBootstrapData() {
             }
         }
 
-        // 2. Ensure default Driver account exists and is unlocked with documented password
+        // 2. Ensure default Driver account exists (never overwrite a changed production password)
         const driverEmail = 'driver_001@apnibus.local';
         let driverUser = await User.findOne({
             $or: [{ email: driverEmail }, { driverId: 'DRIVER_001' }]
         });
         if (!driverUser) {
-            const salt = await bcrypt.genSalt(12);
-            driverUser = await User.create({
-                name: 'Driver One',
-                email: driverEmail,
-                password: await bcrypt.hash('Driver12345', salt),
-                role: 'driver',
-                driverId: 'DRIVER_001',
-                isActive: true
-            });
-            console.log('Bootstrapped default driver account: DRIVER_001');
-        } else {
+            const hasAnyDriver = await User.exists({ role: 'driver' });
+            if (!hasAnyDriver || allowDemoReset) {
+                const salt = await bcrypt.genSalt(12);
+                driverUser = await User.create({
+                    name: 'Driver One',
+                    email: driverEmail,
+                    password: await bcrypt.hash('Driver12345', salt),
+                    role: 'driver',
+                    driverId: 'DRIVER_001',
+                    isActive: true
+                });
+                console.log('Bootstrapped default driver account: DRIVER_001');
+            }
+        } else if (allowDemoReset) {
             const driverMatches = await bcrypt.compare('Driver12345', driverUser.password);
             if (
                 !driverMatches ||

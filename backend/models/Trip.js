@@ -102,6 +102,31 @@ const TripSchema = new mongoose.Schema(
             type: Number,
             default: 0,
             min: 0
+        },
+        totalDistanceKm: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+        maxSpeedKmph: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+        overspeedAlertCount: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+        sosAlertCount: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+        deviceSource: {
+            type: String,
+            enum: ['driver-app', 'hardware-gps', 'batch-sync'],
+            default: 'driver-app'
         }
     },
     { timestamps: true }

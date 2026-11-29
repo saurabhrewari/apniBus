@@ -21,6 +21,10 @@ services:
         value: 60000
       - key: BUS_OFFLINE_AFTER_MS
         value: 180000
+      - key: OVERSPEED_LIMIT_KMPH
+        value: 80
+      - key: TELEMETRY_API_KEY
+        sync: false
       - key: JWT_SECRET
         sync: false
       - key: MONGO_URI

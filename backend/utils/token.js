@@ -3,7 +3,11 @@ const crypto = require('crypto');
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12;
 
 function getSecret() {
-    return process.env.JWT_SECRET || process.env.SESSION_SECRET || 'apnibus-dev-secret';
+    const secret = process.env.JWT_SECRET || process.env.SESSION_SECRET;
+    if (!secret && process.env.NODE_ENV === 'production') {
+        console.warn('SECURITY WARNING: JWT_SECRET is not set in production environment!');
+    }
+    return secret || 'apnibus-dev-secret';
 }
 
 function base64UrlEncode(value) {

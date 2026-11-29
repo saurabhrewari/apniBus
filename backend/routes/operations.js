@@ -75,4 +75,101 @@ router.get('/location-history', requireAuth(['authority']), async (req, res) => 
     }
 });
 
+function escapeCsvCell(value) {
+    let text = value === null || value === undefined ? '' : String(value);
+    // Prevent CSV spreadsheet formula injection
+    if (/^[=+\-@]/.test(text)) {
+        text = `'${text}`;
+    }
+    if (/[",\r\n]/.test(text)) {
+        return `"${text.replace(/"/g, '""')}"`;
+    }
+    return text;
+}
+
+router.get('/reports/trips.csv', requireAuth(['authority']), async (req, res) => {
+    try {
+        const filter = {};
+        if (req.query.status) filter.status = String(req.query.status);
+        if (req.query.busNumber) filter.busNumber = String(req.query.busNumber);
+        if (req.query.routeNumber) filter.routeNumber = String(req.query.routeNumber);
+        if (req.query.driverId) filter.driverId = String(req.query.driverId);
+
+        if (req.query.fromDate || req.query.toDate) {
+            filter.startedAt = {};
+            if (req.query.fromDate && !Number.isNaN(new Date(req.query.fromDate).getTime())) {
+                filter.startedAt.$gte = new Date(req.query.fromDate);
+            }
+            if (req.query.toDate && !Number.isNaN(new Date(req.query.toDate).getTime())) {
+                filter.startedAt.$lte = new Date(req.query.toDate);
+            }
+            if (Object.keys(filter.startedAt).length === 0) {
+                delete filter.startedAt;
+            }
+        }
+
+        const trips = await Trip.find(filter)
+            .sort({ startedAt: -1 })
+            .limit(limitFromQuery(req.query.limit, 250, 2000))
+            .lean();
+
+        const header = [
+            'tripCode',
+            'busNumber',
+            'routeNumber',
+            'driverId',
+            'status',
+            'deviceSource',
+            'startedAt',
+            'endedAt',
+            'durationMinutes',
+            'totalDistanceKm',
+            'maxSpeedKmph',
+            'overspeedAlertCount',
+            'sosAlertCount',
+            'locationUpdateCount',
+            'manualCheckInCount'
+        ];
+
+        const rows = trips.map((trip) => {
+            const startMs = trip.startedAt ? new Date(trip.startedAt).getTime() : 0;
+            const endMs = trip.endedAt
+                ? new Date(trip.endedAt).getTime()
+                : trip.lastSeenAt
+                    ? new Date(trip.lastSeenAt).getTime()
+                    : startMs;
+            const durationMinutes =
+                startMs && endMs >= startMs ? Math.round((endMs - startMs) / 60000) : 0;
+
+            return [
+                trip.tripCode,
+                trip.busNumber,
+                trip.routeNumber || '',
+                trip.driverId || '',
+                trip.status,
+                trip.deviceSource || 'driver-app',
+                trip.startedAt ? new Date(trip.startedAt).toISOString() : '',
+                trip.endedAt ? new Date(trip.endedAt).toISOString() : '',
+                durationMinutes,
+                Number(trip.totalDistanceKm || 0).toFixed(2),
+                Number(trip.maxSpeedKmph || 0).toFixed(1),
+                trip.overspeedAlertCount || 0,
+                trip.sosAlertCount || 0,
+                trip.locationUpdateCount || 0,
+                trip.manualCheckInCount || 0
+            ]
+                .map(escapeCsvCell)
+                .join(',');
+        });
+
+        const csvContent = [header.join(','), ...rows].join('\r\n');
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="apnibus-trips-report.csv"');
+        return res.status(200).send(csvContent);
+    } catch (error) {
+        console.error('Trips CSV export error:', error.message);
+        return sendError(res, 'Server Error');
+    }
+});
+
 module.exports = router;
