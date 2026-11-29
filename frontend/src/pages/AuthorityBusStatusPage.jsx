@@ -176,7 +176,7 @@ export default function AuthorityBusStatusPage() {
           <>
             {/* Vehicle Telemetry Summary Card */}
             <section className="surface-card relative overflow-hidden p-6">
-              <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-ember via-tide to-moss" />
+              <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-tide/50 to-transparent" />
 
               <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-5 lg:flex-row lg:items-center">
                 <div className="flex items-center gap-4">

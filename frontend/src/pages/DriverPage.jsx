@@ -444,7 +444,7 @@ export default function DriverPage() {
 
         <main className="bg-grid-pattern mx-auto grid min-h-[calc(100vh-4.5rem)] max-w-md content-center px-4 py-10">
           <form onSubmit={unlockDriver} className="surface-card relative overflow-hidden p-7">
-            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-moss via-emerald-400 to-tide" />
+            <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-tide/50 to-transparent" />
 
             <div className="flex items-center gap-3.5">
               <span className="grid h-12 w-12 place-items-center rounded-2xl border border-moss/30 bg-moss/15 text-moss">

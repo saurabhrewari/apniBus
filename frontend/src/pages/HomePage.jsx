@@ -19,42 +19,42 @@ import {
 const roles = [
   {
     title: 'Passenger',
-    label: 'Live Transit Tracker',
-    summary: 'Track approaching buses, live stop progress, and real-time seat availability.',
-    features: ['Station-to-station search', 'Live ETA & delay alerts', 'Seat occupancy meter'],
+    label: 'Live Transit Concierge',
+    summary: 'Track approaching coaches, live stop progression, and real-time seat availability in calm clarity.',
+    features: ['Station-to-station search', 'Live ETA & schedule status', 'Seat occupancy meter'],
     to: '/passenger',
     icon: RadarIcon,
     accent: 'text-tide',
-    iconBg: 'border-tide/30 bg-tide/15 text-tide',
-    border: 'hover:border-tide/50',
-    topBar: 'from-tide via-sky-400 to-cyan-300',
-    ctaClass: 'group-hover:bg-tide group-hover:text-slate-950'
+    iconBg: 'border-white/10 bg-white/[0.04] text-tide',
+    border: 'hover:border-tide/40',
+    topBar: 'from-transparent via-tide/45 to-transparent',
+    ctaClass: 'group-hover:bg-[#f5f2eb] group-hover:text-[#111113]'
   },
   {
     title: 'Driver',
-    label: 'Cockpit Console',
-    summary: 'Stream high-accuracy GPS telemetry, check in at stops, and sync passenger count.',
-    features: ['1-tap trip streaming', 'Manual stop check-in', 'Touch seat counter'],
+    label: 'Operator Cockpit',
+    summary: 'Stream high-accuracy GPS telemetry, confirm station arrivals, and sync passenger count.',
+    features: ['1-tap trip streaming', 'Manual stop check-in', 'Tactile seat counter'],
     to: '/driver',
     icon: SteeringIcon,
-    accent: 'text-moss',
-    iconBg: 'border-moss/30 bg-moss/15 text-moss',
-    border: 'hover:border-moss/50',
-    topBar: 'from-moss via-emerald-400 to-teal-300',
-    ctaClass: 'group-hover:bg-moss group-hover:text-slate-950'
+    accent: 'text-tide',
+    iconBg: 'border-white/10 bg-white/[0.04] text-moss',
+    border: 'hover:border-tide/40',
+    topBar: 'from-transparent via-moss/45 to-transparent',
+    ctaClass: 'group-hover:bg-[#f5f2eb] group-hover:text-[#111113]'
   },
   {
     title: 'Authority',
-    label: 'Fleet Command Center',
-    summary: 'Manage routes, stations, schedules, and monitor active fleet telemetry on a live map.',
+    label: 'Fleet Command Atelier',
+    summary: 'Curate routes, stations, and timetables while monitoring active fleet telemetry on one radar.',
     features: ['Live fleet radar map', 'Route & timetable studio', 'Data quality & audit logs'],
     to: '/authority',
     icon: ShieldIcon,
-    accent: 'text-ember',
-    iconBg: 'border-ember/30 bg-ember/15 text-ember',
-    border: 'hover:border-ember/50',
-    topBar: 'from-ember via-orange-400 to-rose-400',
-    ctaClass: 'group-hover:bg-ember group-hover:text-white'
+    accent: 'text-tide',
+    iconBg: 'border-white/10 bg-white/[0.04] text-ember',
+    border: 'hover:border-tide/40',
+    topBar: 'from-transparent via-ember/45 to-transparent',
+    ctaClass: 'group-hover:bg-[#f5f2eb] group-hover:text-[#111113]'
   }
 ];
 
@@ -62,7 +62,7 @@ const quickHighlights = [
   { icon: RadarIcon, label: 'WebSocket Telemetry', detail: 'Sub-second GPS updates', color: 'text-tide' },
   { icon: ClockIcon, label: 'Haversine ETA', detail: 'Dynamic speed-based arrival', color: 'text-moss' },
   { icon: SeatIcon, label: 'Live Occupancy', detail: 'Real-time seat capacity', color: 'text-ember' },
-  { icon: RouteIcon, label: 'Offline App Shell', detail: 'Cached route resilience', color: 'text-sky-300' }
+  { icon: RouteIcon, label: 'Offline App Shell', detail: 'Cached route resilience', color: 'text-tide' }
 ];
 
 export default function HomePage() {

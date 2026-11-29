@@ -75,7 +75,7 @@ export default function RouteDetails({ bus, statusText, onRefresh }) {
     Math.round((seatSummary.occupiedSeats / Math.max(seatSummary.totalSeats, 1)) * 100)
   );
   const ringColor =
-    occupancyRatio >= 95 ? '#fb7185' : occupancyRatio >= 75 ? '#fbbf24' : '#34d399';
+    occupancyRatio >= 95 ? '#d48b8b' : occupancyRatio >= 75 ? '#c8a27e' : '#d6c7b2';
 
   const routePositions = (bus.stops || [])
     .filter((stop) => stop.coordinates?.latitude && stop.coordinates?.longitude)
@@ -88,7 +88,7 @@ export default function RouteDetails({ bus, statusText, onRefresh }) {
     <section className="grid gap-6">
       {/* Top Bus Identity & Telemetry Summary Banner */}
       <div className="surface-card relative overflow-hidden p-6">
-        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-tide via-moss to-ember" />
+        <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-tide/50 to-transparent" />
 
         <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-5 lg:flex-row lg:items-center">
           <div className="flex items-start gap-4">
@@ -296,7 +296,7 @@ export default function RouteDetails({ bus, statusText, onRefresh }) {
                 {routePositions.length > 1 ? (
                   <Polyline
                     positions={routePositions}
-                    pathOptions={{ color: '#38bdf8', weight: 5, opacity: 0.78 }}
+                    pathOptions={{ color: '#d6c7b2', weight: 4, opacity: 0.82 }}
                   />
                 ) : null}
                 {(bus.stops || []).map((stop, index) => {
@@ -314,10 +314,10 @@ export default function RouteDetails({ bus, statusText, onRefresh }) {
                         Number(stop.coordinates.latitude),
                         Number(stop.coordinates.longitude)
                       ]}
-                      radius={isCurrent ? 9 : 6}
+                      radius={isCurrent ? 8 : 5}
                       pathOptions={{
-                        color: isCurrent ? '#34d399' : passed ? '#38bdf8' : '#e2e8f0',
-                        fillColor: isCurrent ? '#34d399' : passed ? '#0284c7' : '#0f172a',
+                        color: isCurrent ? '#f5f2eb' : passed ? '#d6c7b2' : '#98989f',
+                        fillColor: isCurrent ? '#8fb9a3' : passed ? '#d6c7b2' : '#16161a',
                         fillOpacity: 0.95,
                         weight: 2
                       }}
