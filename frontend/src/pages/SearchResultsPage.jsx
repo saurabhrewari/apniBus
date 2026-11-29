@@ -348,35 +348,31 @@ export default function SearchResultsPage() {
                       </div>
 
                       <div className="mt-3 flex items-center gap-2">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-full border-2 border-moss bg-slate-950" />
-                        <div className="h-1 flex-1 rounded-full bg-gradient-to-r from-moss/80 to-tide/80" />
-                        <span className="inline-flex max-w-[13rem] items-center gap-1.5 truncate rounded-full border border-tide/40 bg-tide/15 px-3 py-1 text-[11px] font-semibold text-tide">
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-moss" />
+                        <div className="h-[2px] flex-1 rounded-full bg-gradient-to-r from-moss/80 to-tide/80" />
+                        <span className="inline-flex max-w-[13rem] items-center gap-1.5 truncate rounded-full border border-tide/35 bg-tide/10 px-3 py-1 text-[11px] font-medium text-tide">
                           <MapPinIcon className="h-3 w-3 shrink-0" />
-                          <span className="truncate">Next: {nextStopName}</span>
+                          <span className="truncate">{nextStopName}</span>
                         </span>
-                        <div className="h-1 flex-1 rounded-full bg-white/10" />
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-full border-2 border-slate-500 bg-slate-950" />
+                        <div className="h-[2px] flex-1 rounded-full bg-white/10" />
+                        <span className="h-2 w-2 shrink-0 rounded-full border border-[#6e6e73] bg-slate-950" />
                       </div>
-
-                      <p className="mt-2.5 text-xs text-slate-400">
-                        {landmarkForBus(bus)}
-                      </p>
                     </div>
 
                     {/* Column 3: ETA Callout + Seat Occupancy Meter */}
-                    <div className="flex flex-col justify-between gap-4 border-t border-white/10 pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
-                      <div className="flex items-baseline justify-between">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
+                    <div className="flex flex-col justify-between gap-3.5 border-t border-white/[0.07] pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5 text-xs text-[#98989f]">
                           <ClockIcon className="h-3.5 w-3.5 text-tide" />
-                          Next Stop ETA
+                          ETA
                         </span>
                         {online && eta?.etaMinutes !== undefined ? (
-                          <span className="font-display text-2xl font-bold text-white">
-                            {eta.etaMinutes} <span className="text-xs font-normal text-slate-400">min</span>
+                          <span className="font-display text-2xl font-semibold text-[#f5f5f7]">
+                            {eta.etaMinutes}<span className="ml-0.5 text-xs font-normal text-[#98989f]">m</span>
                           </span>
                         ) : (
-                          <span className="text-xs font-semibold text-slate-400">
-                            {online ? 'Calculating...' : 'Offline'}
+                          <span className="text-xs font-medium text-[#98989f]">
+                            {online ? 'Live' : 'Offline'}
                           </span>
                         )}
                       </div>
@@ -384,12 +380,8 @@ export default function SearchResultsPage() {
                       <SeatOccupancyBar
                         occupied={seats.occupiedSeats}
                         total={seats.totalSeats}
+                        compact
                       />
-
-                      <div className="flex items-center justify-end gap-1.5 text-xs font-semibold text-tide">
-                        <span>Open Live Tracker</span>
-                        <ArrowRightIcon className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
-                      </div>
                     </div>
                   </div>
                 </Link>

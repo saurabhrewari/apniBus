@@ -5,6 +5,7 @@ import api, { AUTH_TOKEN_KEY, clearAuthToken, getAuthToken } from '../lib/api';
 import { getSeatSummary, mergeLiveBus, normalizeBus, stopLabel } from '../lib/bus';
 import { SOCKET_URL } from '../config';
 import AppNavbar from '../components/AppNavbar';
+import { SpeedGaugeArc } from '../components/LuxuryVisuals';
 import {
   AlertIcon,
   BusIcon,
@@ -451,18 +452,14 @@ export default function DriverPage() {
                 <SteeringIcon className="h-6 w-6" />
               </span>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-moss">
-                  Operator Console
+                <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-tide">
+                  Driver Console
                 </p>
-                <h1 className="font-display text-2xl font-bold text-white">
-                  Sign in to start shift
+                <h1 className="font-display text-2xl font-semibold text-[#f5f5f7]">
+                  Sign in
                 </h1>
               </div>
             </div>
-
-            <p className="mt-3 text-xs leading-relaxed text-slate-400">
-              Enter your assigned Driver ID (e.g. <code className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">DRIVER_001</code>) and security PIN to unlock live telemetry controls.
-            </p>
 
             <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-slate-900/90 p-1">
               <button
@@ -765,45 +762,24 @@ export default function DriverPage() {
               </div>
 
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                {/* Speedometer Gauge Card */}
-                <div className="rounded-2xl border border-white/10 bg-slate-900/75 p-4">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span className="font-semibold uppercase tracking-wider">Cruising Speed</span>
-                    <RadarIcon className="h-4 w-4 text-moss" />
-                  </div>
-                  <p className="mt-2 font-display text-3xl font-bold text-white">
-                    {Number.isFinite(speedKmph) ? (
-                      <>
-                        {speedKmph.toFixed(1)}{' '}
-                        <span className="text-sm font-normal text-slate-400">km/h</span>
-                      </>
-                    ) : (
-                      <span className="text-lg text-slate-400">Awaiting GPS</span>
-                    )}
-                  </p>
-                  <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-moss to-tide transition-all"
-                      style={{
-                        width: `${Math.min(100, Number.isFinite(speedKmph) ? (speedKmph / 80) * 100 : 8)}%`
-                      }}
-                    />
-                  </div>
+                {/* Radial SVG Speedometer Gauge Card */}
+                <div className="flex items-center rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
+                  <SpeedGaugeArc speedKmph={speedKmph} />
                 </div>
 
                 {/* Target Stop Card */}
                 <div className="rounded-2xl border border-tide/30 bg-tide/10 p-4">
-                  <div className="flex items-center justify-between text-xs text-tide">
-                    <span className="font-semibold uppercase tracking-wider">Next Target Stop</span>
+                  <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-tide">
+                    <span>Next Stop</span>
                     <MapPinIcon className="h-4 w-4" />
                   </div>
-                  <p className="mt-2 truncate font-display text-2xl font-bold text-white">
-                    {nextStop ? stopLabel(nextStop) : 'No route selected'}
+                  <p className="mt-2 truncate font-display text-xl font-semibold text-[#f5f5f7]">
+                    {nextStop ? stopLabel(nextStop) : 'Select route'}
                   </p>
-                  <p className="mt-1 text-xs text-slate-300">
+                  <p className="mt-0.5 text-xs text-[#c7c7cc]">
                     {routeStops.length > 0
-                      ? `Stop ${nextStopIndex + 1} of ${routeStops.length}`
-                      : 'Select a route with stops'}
+                      ? `${nextStopIndex + 1} / ${routeStops.length}`
+                      : '—'}
                   </p>
                 </div>
               </div>

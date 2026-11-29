@@ -764,18 +764,14 @@ export default function AuthorityPage() {
                 <ShieldIcon className="h-6 w-6" />
               </span>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-ember">
+                <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-ember">
                   Authority Portal
                 </p>
-                <h1 className="font-display text-2xl font-bold text-white">
-                  Fleet Manager Access
+                <h1 className="font-display text-2xl font-semibold text-[#f5f5f7]">
+                  Sign in
                 </h1>
               </div>
             </div>
-
-            <p className="mt-3 text-xs leading-relaxed text-slate-400">
-              Sign in with your authority administrator credentials to manage fleet vehicles, routes, stations, schedules, and operational quality.
-            </p>
 
             <div className="mt-5 grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-slate-900/90 p-1">
               {[
@@ -917,14 +913,8 @@ export default function AuthorityPage() {
         <section className="surface-card overflow-hidden p-5 sm:p-6">
           <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full border border-ember/30 bg-ember/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-ember">
-                  Transit Operations Control
-                </span>
-                <span className="text-xs text-slate-400">{status}</span>
-              </div>
-              <h1 className="mt-2 font-display text-2xl font-bold text-white sm:text-3xl">
-                Fleet, Corridors &amp; Real-Time Telemetry
+              <h1 className="font-display text-2xl font-semibold text-[#f5f5f7] sm:text-3xl">
+                Fleet Command
               </h1>
             </div>
 

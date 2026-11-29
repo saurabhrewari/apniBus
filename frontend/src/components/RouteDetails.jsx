@@ -158,89 +158,75 @@ export default function RouteDetails({ bus, statusText, onRefresh }) {
           </div>
         </div>
 
-        {/* 4 Visual KPI Cards */}
-        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {/* Card 1: Next Stop */}
-          <div className="rounded-xl border border-white/10 bg-slate-900/65 p-4">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span className="font-semibold uppercase tracking-wider">Approaching Stop</span>
+        {/* 4 Clean Visual KPI Tiles */}
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4">
+            <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-[#98989f]">
+              <span>Next Stop</span>
               <MapPinIcon className="h-4 w-4 text-tide" />
             </div>
-            <p className="mt-2 truncate font-display text-xl font-bold text-white">
+            <p className="mt-2 truncate font-display text-lg font-semibold text-[#f5f5f7]">
               {nextStopName}
             </p>
-            <p className="mt-1 text-xs text-slate-400">
-              {stopCount > 0 ? `Stop ${currentStopIdx + 1} of ${stopCount}` : 'No stops configured'}
+            <p className="mt-0.5 text-[11px] text-[#98989f]">
+              {stopCount > 0 ? `${currentStopIdx + 1} / ${stopCount}` : '—'}
             </p>
           </div>
 
-          {/* Card 2: ETA Countdown */}
-          <div className="rounded-xl border border-white/10 bg-slate-900/65 p-4">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span className="font-semibold uppercase tracking-wider">Estimated Arrival</span>
+          <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4">
+            <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-[#98989f]">
+              <span>ETA</span>
               <ClockIcon className="h-4 w-4 text-moss" />
             </div>
-            <p className="mt-2 font-display text-2xl font-bold text-white">
+            <p className="mt-2 font-display text-2xl font-semibold text-[#f5f5f7]">
               {online ? (
                 liveEta?.etaMinutes !== undefined ? (
                   <>
-                    {liveEta.etaMinutes} <span className="text-sm font-normal text-slate-400">min</span>
+                    {liveEta.etaMinutes} <span className="text-xs font-normal text-[#98989f]">min</span>
                   </>
                 ) : (
-                  <span className="text-base text-slate-300">Awaiting GPS</span>
+                  <span className="text-base text-[#c7c7cc]">Live</span>
                 )
               ) : (
-                <span className="text-base text-slate-400">Bus Offline</span>
+                <span className="text-base text-[#98989f]">Offline</span>
               )}
             </p>
-            <p className="mt-1 text-xs text-slate-400">
-              {liveEta?.distanceKm ? `${liveEta.distanceKm} km to target stop` : 'Live Haversine calculation'}
-            </p>
+            {liveEta?.distanceKm ? (
+              <p className="mt-0.5 text-[11px] text-[#98989f]">{liveEta.distanceKm} km</p>
+            ) : null}
           </div>
 
-          {/* Card 3: Schedule Adherence */}
-          <div className="rounded-xl border border-white/10 bg-slate-900/65 p-4">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span className="font-semibold uppercase tracking-wider">Schedule Status</span>
-              <RadarIcon className={`h-4 w-4 ${isDelayed ? 'text-rose-400' : 'text-moss'}`} />
+          <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4">
+            <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-[#98989f]">
+              <span>Timing</span>
+              <RadarIcon className={`h-4 w-4 ${isDelayed ? 'text-pulse' : 'text-moss'}`} />
             </div>
             <p
-              className={`mt-2 font-display text-xl font-bold ${
-                isDelayed ? 'text-rose-300' : online ? 'text-emerald-300' : 'text-slate-400'
+              className={`mt-2 font-display text-lg font-semibold ${
+                isDelayed ? 'text-pulse' : online ? 'text-moss' : 'text-[#98989f]'
               }`}
             >
               {online
                 ? liveEta?.delayMinutes > 0
-                  ? `+${liveEta.delayMinutes} min late`
-                  : liveEta
-                    ? 'On Schedule'
-                    : 'Monitoring'
-                : 'No Active Signal'}
-            </p>
-            <p className="mt-1 text-xs text-slate-400">
-              {bus.currentLocation
-                ? `GPS: ${Number(bus.currentLocation.latitude).toFixed(4)}, ${Number(bus.currentLocation.longitude).toFixed(4)}`
-                : 'Waiting for driver stream'}
+                  ? `+${liveEta.delayMinutes}m Late`
+                  : 'On Time'
+                : 'Standby'}
             </p>
           </div>
 
-          {/* Card 4: Visual Conic Seat Occupancy */}
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-900/65 p-4">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] p-4">
             <div>
-              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                <SeatIcon className="h-4 w-4 text-ember" />
-                <span>Seat Capacity</span>
+              <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-[#98989f]">
+                <SeatIcon className="h-3.5 w-3.5 text-ember" />
+                <span>Seats</span>
               </div>
-              <p className="mt-2 font-display text-xl font-bold text-white">
-                {seatSummary.seatsAvailable} <span className="text-xs font-normal text-slate-400">free</span>
-              </p>
-              <p className="mt-1 text-xs text-slate-400">
-                {seatSummary.occupiedSeats}/{seatSummary.totalSeats} occupied
+              <p className="mt-2 font-display text-xl font-semibold text-[#f5f5f7]">
+                {seatSummary.seatsAvailable} <span className="text-xs font-normal text-[#98989f]">free</span>
               </p>
             </div>
 
             <div
-              className="occupancy-ring grid h-14 w-14 shrink-0 place-items-center text-xs font-bold text-white"
+              className="occupancy-ring grid h-12 w-12 shrink-0 place-items-center text-[11px] font-semibold text-[#f5f5f7]"
               style={{
                 '--ring-color': ringColor,
                 '--ring-percent': `${occupancyRatio}%`
